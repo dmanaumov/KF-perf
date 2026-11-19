@@ -168,6 +168,36 @@ CREATE TABLE IF NOT EXISTS project_secrets_log (
 );
 CREATE INDEX IF NOT EXISTS project_secrets_log_project ON project_secrets_log (project_id, changed_at DESC);
 
+-- Платежи заказчика (до налогов/комиссий). Если есть — «расход» во всех метриках
+-- считается от них, а не от трат площадок (см. src/payments.js).
+CREATE TABLE IF NOT EXISTS client_payments (
+  id SERIAL PRIMARY KEY,
+  project_id INT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  date DATE NOT NULL,
+  amount NUMERIC NOT NULL,
+  until DATE,                                   -- необязательно: по какую дату платёж покрывает траты
+  note TEXT,
+  created_by TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS client_payments_project ON client_payments (project_id, date);
+-- Коэффициент «платёж ÷ траты площадок» по промежуткам дат; пересчитывается сам.
+CREATE TABLE IF NOT EXISTS spend_factors (
+  project_id INT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  date_from DATE NOT NULL,
+  date_to DATE NOT NULL,
+  factor NUMERIC NOT NULL,
+  PRIMARY KEY (project_id, date_from)
+);
+-- Статистика с расходом «по деньгам клиента». spend_platform — как в отчёте площадки.
+CREATE OR REPLACE VIEW stats_adj AS
+  SELECT s.integration_id, s.project_id, s.platform, s.date, s.campaign_id, s.campaign_name, s.ad_name,
+         s.impressions, s.clicks, s.leads, s.revenue,
+         s.spend * COALESCE(f.factor, 1) AS spend,
+         s.spend AS spend_platform
+  FROM stats_daily s
+  LEFT JOIN spend_factors f ON f.project_id = s.project_id AND s.date BETWEEN f.date_from AND f.date_to;
+
 CREATE TABLE IF NOT EXISTS seo_keywords (
   id SERIAL PRIMARY KEY,
   project_id INT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,

@@ -31,6 +31,8 @@ async function upsertRows(integration, rows, { replace = false } = {}) {
   } finally {
     client.release();
   }
+  // траты площадок изменились → пересчитываем коэффициенты платежей заказчика
+  await require('./payments').recalc(integration.project_id).catch((e) => console.error('[payments]', e.message));
   return rows.length;
 }
 

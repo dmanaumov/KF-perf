@@ -150,8 +150,25 @@
     markNav();
   }
 
+  // «Поделиться»: ссылка на текущий отчёт/фильтр. Состояние — в query после хеша:
+  // #/p/<id>/<вкладка>?per=30&ad=<компания>&cmp=[[platform,campaign_id],…]&ax=day&m=spend · #/?m=2026-10-01
+  const hashQuery = () => new URLSearchParams((location.hash.split('?')[1]) || '');
+  const ICON_LINK = '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/></svg>';
+  const shareBtn = (id, what) => `<button type="button" class="share-ic" id="${id}" title="Скопировать ссылку на ${what} — отправить команде" aria-label="Скопировать ссылку">${ICON_LINK}</button>`;
+  async function copyLink(path, params, what) {
+    const q = new URLSearchParams();
+    Object.entries(params || {}).forEach(([k, v]) => { if (v !== undefined && v !== null && v !== '') q.set(k, v); });
+    const url = `${location.origin}/#/${path}${q.toString() ? `?${q}` : ''}`;
+    try {
+      await navigator.clipboard.writeText(url);
+      toast(`Ссылка на ${what} скопирована — вставьте в чат команды`);
+    } catch (e) {
+      window.prompt('Скопируйте ссылку и отправьте команде:', url);
+    }
+  }
+
   function markNav() {
-    const h = location.hash || '#/';
+    const h = (location.hash || '#/').split('?')[0];
     const key = h.startsWith('#/p/') ? 'p' + h.split('/')[2] : (h.split('/')[1] || 'home');
     $$('[data-nav]').forEach((a) => a.classList.toggle('active', a.dataset.nav === key));
   }
@@ -161,7 +178,7 @@
     if (!main) return;
     $('#sb').classList.remove('open');
     markNav();
-    const parts = (location.hash || '#/').slice(2).split('/');
+    const parts = (location.hash || '#/').split('?')[0].slice(2).split('/');
     main.innerHTML = '<div class="empty">Загрузка…</div>';
     try {
       if (!parts[0]) await pageOverview(main);
@@ -182,7 +199,10 @@
   // ---------- overview ----------
   let overviewMonth = null;
   async function pageOverview(main) {
+    const hq = hashQuery();
+    if (hq.get('m') && /^\d{4}-\d{2}-01$/.test(hq.get('m'))) overviewMonth = hq.get('m');
     overviewMonth = overviewMonth || monthStart(today());
+    if (location.hash.includes('?')) history.replaceState(null, '', location.hash.split('?')[0]);
     const d = await get(`/overview?month=${overviewMonth}`);
     const isCur = overviewMonth === monthStart(today());
     const t = d.totals;
@@ -201,6 +221,7 @@
       <div class="page-head">
         <div><h1>Обзор</h1><div class="sub">${esc(F.month(overviewMonth))}${isCur ? ` · ${elapsed}-й день месяца` : ' · итог месяца'}</div></div>
         <div class="row">
+          ${shareBtn('share-ov', 'обзор за этот месяц')}
           <div class="seg" id="mseg">
             <button data-m="${monthStart(today())}" class="${isCur ? 'active' : ''}">Этот месяц</button>
             <button data-m="${prevMonth(today())}" class="${overviewMonth === prevMonth(today()) ? 'active' : ''}">Прошлый</button>
@@ -246,6 +267,7 @@
         }).join('') || '<tr><td colspan="10"><div class="empty"><span class="em">🌱</span>Проектов пока нет</div></td></tr>'}
         </tbody></table></div>
       </div>`;
+    $('#share-ov', main).onclick = () => copyLink('', { m: overviewMonth }, 'обзор');
     $$('#mseg button', main).forEach((b) => { b.onclick = () => { overviewMonth = b.dataset.m; route(); }; });
     if ($('#np')) $('#np').onclick = () => projectModal();
     $$('tr[data-href]', main).forEach((tr) => { tr.onclick = () => { location.hash = tr.dataset.href; }; });
@@ -322,11 +344,14 @@
 
   async function pageProject(main, id, tab) {
     const p = await get(`/projects/${id}`);
+    const hq = hashQuery();
+    if (hq.get('per') && PERIODS.some(([k]) => k === hq.get('per'))) period = hq.get('per');
+    if (hq.has('ad')) adFilter[id] = hq.get('ad');
     F.setCur(p.currency);
     const tabs = [['summary', 'Сводка'], ['campaigns', 'Кампании'], ['tasks', 'Задачи']];
     if (p.services.includes('seo')) tabs.push(['seo', 'SEO']);
     if (p.services.includes('geo')) tabs.push(['geo', 'GEO / AI']);
-    tabs.push(['log', 'Журнал'], ['channels', 'Каналы и данные'], ['plan', 'План'], ['secrets', '🔒 Секретики']);
+    tabs.push(['log', 'Журнал'], ['channels', 'Каналы и данные'], ['plan', 'План и платежи'], ['secrets', '🔒 Секретики']);
     main.innerHTML = `
       <div class="crumbs"><a href="#/">Обзор</a> / ${esc(p.client_name || 'Проект')}</div>
       <div class="page-head">
@@ -362,6 +387,8 @@
     const body = $('#pbody');
     const T = { summary: tabSummary, campaigns: tabCampaigns, tasks: tabTasks, seo: tabSeo, geo: tabGeo, log: tabLog, channels: tabChannels, plan: tabPlan, secrets: tabSecrets };
     await (T[tab] || tabSummary)(body, p);
+    // состояние из ссылки применено — убираем его из адреса, чтобы дальше не перебивало выбор пользователя
+    if (location.hash.includes('?')) history.replaceState(null, '', location.hash.split('?')[0]);
   }
 
   function clientLinkModal(p) {
@@ -447,10 +474,10 @@
     const plan = pc.plan || {};
     const sales = p.kpi_type === 'sales';
     body.innerHTML = `
-      <div class="row between" style="margin-bottom:16px">${periodSeg()}<span class="faint">${F.date(s.from)} — ${F.date(s.to)} · сравнение с ${F.date(s.prevFrom)} — ${F.date(s.prevTo)}</span></div>
+      <div class="row between" style="margin-bottom:16px"><div class="row" style="gap:8px">${periodSeg()}${shareBtn('share-sum', 'сводку с этим периодом и компанией')}</div><span class="faint">${F.date(s.from)} — ${F.date(s.to)} · сравнение с ${F.date(s.prevFrom)} — ${F.date(s.prevTo)}</span></div>
       ${adSeg(s, p)}
       <div class="grid g-4">
-        <div class="card kpi"><div class="label">Расход</div><div class="value">${F.money(t.spend)}</div><div class="foot">${F.delta(t.spend, pv.spend, 'none')} <span>было ${F.money(pv.spend)}</span></div></div>
+        <div class="card kpi"><div class="label">Расход${s.spendSource === 'payments' ? ' <span class="chip good svc" title="Посчитан от платежей заказчика (вкладка «План и платежи»), разложен по дням пропорционально тратам площадок">по платежам</span>' : ''}</div><div class="value">${F.money(t.spend)}</div><div class="foot">${F.delta(t.spend, pv.spend, 'none')} <span>${s.spendSource === 'payments' ? `площадки ${F.money(t.spend_platform)}` : `было ${F.money(pv.spend)}`}</span></div></div>
         <div class="card kpi"><div class="label">${sales ? 'Конверсии' : 'Лиды'}</div><div class="value">${F.int(t.leads)}</div><div class="foot">${F.delta(t.leads, pv.leads)} <span>CR ${F.pct(t.cr, 1)}</span></div></div>
         <div class="card kpi"><div class="label">CPL</div><div class="value">${F.money(t.cpl)}</div><div class="foot">${F.delta(t.cpl, pv.cpl, 'down')} ${plan.cpl_target ? `<span>цель ${F.money(plan.cpl_target)}</span>` : ''}</div></div>
         ${sales ? `<div class="card kpi"><div class="label">Выручка · ROMI</div><div class="value">${F.moneyShort(t.revenue)} <small>${F.pct(t.romi)}</small></div><div class="foot">${F.delta(t.revenue, pv.revenue)} <span>ROMI было ${F.pct(pv.romi)}</span></div></div>`
@@ -485,6 +512,7 @@
       </div>`;
     bindPeriod(body, () => tabSummary(body, p));
     bindAd(body, p, () => tabSummary(body, p));
+    $('#share-sum', body).onclick = () => copyLink(`p/${p.id}/summary`, { per: period, ad: adFilter[p.id] }, 'сводку');
     const daysInMonth = +monthEnd(pc.month).slice(8);
     Charts.bars($('#c1'), s.daily.map((d) => ({ x: d.date, y: d.spend })), { height: 170, ref: plan.budget ? plan.budget / daysInMonth : null, refLabel: plan.budget ? 'план/день' : '' });
     Charts.bars($('#c2'), s.daily.map((d) => ({ x: d.date, y: d.leads })), { height: 170, color: 'var(--chart-2)', axisFmt: F.int, fmt: F.int });
@@ -540,19 +568,34 @@
       bar();
     };
     const pls = [...new Set(s.byCampaign.map((c) => c.platform))];
-    body.innerHTML = `<div class="row between" style="margin-bottom:16px">${periodSeg()}
+    body.innerHTML = `<div class="row between" style="margin-bottom:16px"><div class="row" style="gap:8px">${periodSeg()}${shareBtn('share-camp', 'кампании с этим периодом и компанией')}</div>
         <select class="inp" id="cpf" style="width:auto">${opt('', 'Все каналы', '')}${pls.map((x) => opt(x, plat(x).label, '')).join('')}</select></div>
       ${adSeg(s, p)}
       <div class="card"><div class="row cmp-bar" id="cmpbar"></div><div class="table-wrap" id="ctab"></div></div>`;
     bindPeriod(body, () => tabCampaigns(body, p));
     bindAd(body, p, () => tabCampaigns(body, p));
+    $('#share-camp', body).onclick = () => copyLink(`p/${p.id}/campaigns`, { per: period, ad: adFilter[p.id] }, 'кампании');
+    // ссылка на сравнение: отмечаем гипотезы и сразу открываем попап
+    const hq = hashQuery();
+    if (hq.get('cmp') && !body.dataset.cmpOpened) {
+      body.dataset.cmpOpened = '1';
+      try {
+        const items = JSON.parse(hq.get('cmp'));
+        if (Array.isArray(items) && items.length >= 2) {
+          sel.clear();
+          items.forEach(([pl, cid]) => sel.add(`${pl}::${cid}`));
+          draw();
+          compareModal(p, items, { axis: hq.get('ax') === 'day' ? 'day' : 'date', metric: ['leads', 'spend', 'cpl'].includes(hq.get('m')) ? hq.get('m') : 'leads' });
+        }
+      } catch (e) { /* битая ссылка — просто показываем кампании */ }
+    }
     $('#cpf').onchange = (e) => { filter = e.target.value; draw(); };
     draw();
   }
 
   // ---------- сравнение гипотез ----------
   const cmpSel = {};
-  async function compareModal(p, items) {
+  async function compareModal(p, items, init = {}) {
     const [from, to] = periodRange();
     const qs = `from=${from}&to=${to}&items=${encodeURIComponent(JSON.stringify(items))}`;
     let d;
@@ -567,7 +610,7 @@
     const td = (cond) => (cond ? '<td class="r cmp-best">' : '<td class="r">');
     const sw = (c) => `<span class="cmp-sw" style="background:${c}"></span>`;
     modal('Сравнение гипотез', `
-      <div class="row between" style="margin:-6px 0 14px"><span class="faint">${F.date(d.from)} — ${F.date(d.to)} · гипотез: ${list.length}</span>
+      <div class="row between" style="margin:-6px 0 14px"><span class="row faint" style="gap:8px">${F.date(d.from)} — ${F.date(d.to)} · гипотез: ${list.length} ${shareBtn('share-cmp', 'это сравнение')}</span>
         <a class="btn primary sm" id="cmppdf" href="/api/projects/${p.id}/compare.pdf?${qs}" download>⬇ Сохранить в PDF</a></div>
       <div class="table-wrap"><table class="t"><thead><tr><th>Гипотеза</th><th class="r">Расход</th><th class="r">Лиды</th><th class="r">CPL</th><th class="r">Клики</th><th class="r">CR</th></tr></thead><tbody>
         ${list.map((x) => `<tr><td class="strong">${sw(x.color)}${esc(x.label)} <span class="faint" style="font-weight:500;font-size:12px">${esc(plat(x.platform).short)}</span></td>
@@ -595,8 +638,11 @@
         hb('#cb-spend', 'spend', F.money);
         hb('#cb-leads', 'leads', F.int);
         hb('#cb-cpl', 'cpl', F.money);
-        let metric = 'leads';
-        let axis = 'date';
+        let metric = init.metric || 'leads';
+        let axis = init.axis || 'date';
+        $$('#cmpm button', el).forEach((x) => x.classList.toggle('active', x.dataset.m === metric));
+        $$('#cmpx button', el).forEach((x) => x.classList.toggle('active', x.dataset.x === axis));
+        $('#share-cmp', el).onclick = () => copyLink(`p/${p.id}/campaigns`, { per: period, ad: adFilter[p.id], cmp: JSON.stringify(items), ax: axis === 'day' ? 'day' : '', m: metric !== 'leads' ? metric : '' }, 'сравнение');
         const val = (dd, m) => (m === 'cpl' ? (dd.leads ? dd.spend / dd.leads : null) : dd[m]);
         const drawLine = () => {
           const byDay = axis === 'day';
@@ -1149,12 +1195,76 @@
         ${line('', 'Проект целиком')}${platforms.map((x) => line(x, plat(x).label)).join('')}
       </tbody></table></div>
       <p class="faint" style="font-size:12px">План по проекту — основа пейсинга и сигналов. Разбивка по каналам — по желанию. Пустые строки не сохраняются.</p>
-      <div class="row" style="justify-content:flex-end"><button class="btn primary" id="psave">Сохранить план</button></div></div>`;
+      <div class="row" style="justify-content:flex-end"><button class="btn primary" id="psave">Сохранить план</button></div></div>
+      <div id="paybox" class="mt"></div>`;
+    paymentsCard($('#paybox', body), p);
     $('#pm').onchange = (e) => tabPlan(body, p, e.target.value);
     $('#psave').onclick = async () => {
       const rows = $$('#pt tr[data-pl]').map((tr) => ({ platform: tr.dataset.pl, ...Object.fromEntries($$('input', tr).map((x) => [x.name, x.value.replace(/\s/g, '').replace(',', '.')])) }));
       try { await put(`/projects/${p.id}/plans`, { month, rows }); toast('План сохранён'); } catch (e) { fail(e); }
     };
+  }
+
+  // ---------- платежи заказчика ----------
+  // Клиент вносит деньги (до налогов/комиссий) — расход во всех отчётах считается от них:
+  // платёж раскладывается по дням пропорционально тратам площадок до следующего платежа.
+  async function paymentsCard(box, p, d) {
+    d = d || await get(`/projects/${p.id}/payments`);
+    const segText = (x) => {
+      const s = x.seg || {};
+      if (s.status === 'closed') return `<span class="chip good">распределён</span>`;
+      if (s.status === 'open_prev') return `<span class="chip accent">идёт</span> <span class="faint">освоено ≈ ${F.money(s.used)} из ${F.money(s.amount)}</span>`;
+      if (s.status === 'open_full') return `<span class="chip bad">израсходован</span> <span class="faint">траты площадок уже покрыли платёж — дальше расход не растёт, внесите следующий платёж</span>`;
+      if (s.status === 'open_nobase') return `<span class="chip">идёт</span> <span class="faint">пока считаем по отчёту о тратах — нет прошлого платежа для коэффициента. Закроется следующим платежом или датой «по»</span>`;
+      if (s.status === 'empty') return `<span class="chip bad">не распределён</span> <span class="faint">за эти даты нет трат площадок</span>`;
+      return '';
+    };
+    const range = (s) => (s.from ? `${F.date(s.from)} — ${s.to ? F.date(s.to) : 'сейчас'}` : '');
+    box.innerHTML = `<div class="card">
+      <div class="card-head"><h3>Платежи заказчика</h3><span class="hint">${d.active ? '<span class="chip good">расход считается от платежей</span>' : 'платежей нет — расход по отчётам площадок'}</span></div>
+      <p class="muted" style="margin-top:0">Суммы, которые внёс клиент (до налогов и комиссий), в валюте проекта (${F.sym()}). Платёж покрывает траты площадок с даты оплаты до следующего платежа
+        и раскладывается по дням пропорционально им: коэффициент = платёж ÷ траты площадок за промежуток. Отсюда считаются расход, CPL, план/факт, сравнение и PDF.
+        Текущий платёж, который ещё откручивается, берёт коэффициент прошлого. Дни до первого платежа — по коэффициенту ближайшего.</p>
+      <form class="pay-form" id="payf">
+        <label class="f">Дата платежа<input class="inp" type="date" name="date" value="${today()}" required></label>
+        <label class="f">Сумма, ${F.sym()}<input class="inp num" name="amount" inputmode="decimal" placeholder="1 000 000" required></label>
+        <label class="f" title="Необязательно: если платёж закончился раньше следующего — последний день, который он покрывает">Покрывает по<input class="inp" type="date" name="until"></label>
+        <label class="f">Комментарий<input class="inp" name="note" placeholder="счёт №, за что"></label>
+        <button class="btn primary">Добавить</button>
+      </form>
+      ${d.payments.length ? `<div class="table-wrap mt"><table class="t"><thead><tr><th>Дата</th><th class="r">Сумма</th><th>Покрывает</th><th class="r" title="Траты по отчётам площадок за промежуток (с курсом и НДС из настроек таблиц)">Траты площадок</th><th class="r" title="платёж ÷ траты площадок">Коэф.</th><th>Статус</th><th></th></tr></thead><tbody>
+        ${d.payments.map((x) => `<tr><td class="nowrap strong">${F.date(x.date)}</td><td class="r strong">${F.money(x.amount)}</td>
+          <td class="nowrap faint">${range(x.seg)}${x.until ? ' · по дату' : ''}</td><td class="r">${F.money(x.seg.spend)}</td>
+          <td class="r">${x.seg.k != null ? '×' + F.dec(x.seg.k, 3) : '—'}</td>
+          <td>${segText(x)}${x.note ? `<div class="faint" style="font-size:12px">${esc(x.note)}</div>` : ''}</td>
+          <td class="r nowrap"><button class="btn ghost sm" data-pe="${x.id}" title="Изменить">✎</button><button class="btn ghost sm" data-pd="${x.id}" title="Удалить">×</button></td></tr>`).join('')}
+      </tbody></table></div>` : '<div class="empty">Платежей пока нет — расход, CPL и план/факт считаются по отчётам о тратах площадок.</div>'}
+    </div>`;
+    const clean = (o) => ({ ...o, amount: String(o.amount || '').replace(/\s/g, '').replace(',', '.') });
+    $('#payf', box).onsubmit = async (e) => {
+      e.preventDefault();
+      try { paymentsCard(box, p, await post(`/projects/${p.id}/payments`, clean(formData(e.target)))); toast('Платёж добавлен — метрики пересчитаны'); } catch (err) { fail(err); }
+    };
+    $$('[data-pd]', box).forEach((b) => { b.onclick = async () => {
+      if (!confirm('Удалить платёж? Метрики пересчитаются.')) return;
+      try { paymentsCard(box, p, await del(`/projects/${p.id}/payments/${b.dataset.pd}`)); } catch (err) { fail(err); }
+    }; });
+    $$('[data-pe]', box).forEach((b) => { b.onclick = () => {
+      const x = d.payments.find((y) => String(y.id) === b.dataset.pe);
+      modal('Платёж заказчика', `<form class="form" id="pef">
+        <div class="two"><label class="f">Дата платежа<input class="inp" type="date" name="date" value="${esc(x.date)}" required></label>
+        <label class="f">Сумма, ${F.sym()}<input class="inp num" name="amount" value="${x.amount}" inputmode="decimal" required></label></div>
+        <label class="f">Покрывает по (необязательно)<input class="inp" type="date" name="until" value="${esc(x.until || '')}"></label>
+        <label class="f">Комментарий<input class="inp" name="note" value="${esc(x.note || '')}"></label>
+        <div class="modal-foot"><button class="btn primary">Сохранить</button></div></form>`, {
+        onMount: (el, close) => {
+          $('#pef', el).onsubmit = async (e) => {
+            e.preventDefault();
+            try { paymentsCard(box, p, await put(`/projects/${p.id}/payments/${x.id}`, clean(formData(e.target)))); close(); toast('Платёж сохранён — метрики пересчитаны'); } catch (err) { fail(err); }
+          };
+        },
+      });
+    }; });
   }
 
   // ---------- cross-project SEO / GEO ----------

@@ -17,28 +17,30 @@ function derive(t) {
 }
 
 const SUMS = `COALESCE(sum(impressions),0)::float AS impressions, COALESCE(sum(clicks),0)::float AS clicks,
-  COALESCE(sum(spend),0)::float AS spend, COALESCE(sum(leads),0)::float AS leads, COALESCE(sum(revenue),0)::float AS revenue`;
+  COALESCE(sum(spend),0)::float AS spend, COALESCE(sum(leads),0)::float AS leads, COALESCE(sum(revenue),0)::float AS revenue,
+  COALESCE(sum(spend_platform),0)::float AS spend_platform`;
+// stats_adj = stats_daily с расходом от платежей заказчика (если они внесены), см. payments.js
 
 // ad — фильтр по названию объявления (ad_name). '' / undefined — все.
 const adCond = (ad, i) => (ad ? ` AND ad_name = $${i}` : '');
 const adArg = (ad) => (ad ? [ad] : []);
 
 async function totals(projectId, from, to, ad) {
-  return derive(await db.one(`SELECT ${SUMS} FROM stats_daily WHERE project_id=$1 AND date BETWEEN $2 AND $3 AND platform = ANY($4)${adCond(ad, 5)}`, [projectId, from, to, AD_PLATFORMS, ...adArg(ad)]));
+  return derive(await db.one(`SELECT ${SUMS} FROM stats_adj WHERE project_id=$1 AND date BETWEEN $2 AND $3 AND platform = ANY($4)${adCond(ad, 5)}`, [projectId, from, to, AD_PLATFORMS, ...adArg(ad)]));
 }
 
 // Раскладка по объявлениям за период: строка на каждое ad_name. Строки без
 // названия объявления (кабинеты, таблицы без колонки ad_name) — одной строкой «без объявления».
 async function byAd(projectId, from, to) {
   const rows = await db.all(
-    `SELECT ad_name, ${SUMS} FROM stats_daily WHERE project_id=$1 AND date BETWEEN $2 AND $3 AND platform = ANY($4)
+    `SELECT ad_name, ${SUMS} FROM stats_adj WHERE project_id=$1 AND date BETWEEN $2 AND $3 AND platform = ANY($4)
      GROUP BY ad_name ORDER BY (ad_name IS NULL), sum(spend) DESC, sum(leads) DESC`, [projectId, from, to, AD_PLATFORMS]);
   if (!rows.some((r) => r.ad_name)) return [];
   return rows.map((r) => derive(r));
 }
 
 async function adNames(projectId) {
-  const names = (await db.all(`SELECT DISTINCT ad_name FROM stats_daily WHERE project_id=$1 AND ad_name IS NOT NULL`, [projectId])).map((r) => r.ad_name);
+  const names = (await db.all(`SELECT DISTINCT ad_name FROM stats_adj WHERE project_id=$1 AND ad_name IS NOT NULL`, [projectId])).map((r) => r.ad_name);
   // «естественная» сортировка: «Вездеходы 2» раньше «Вездеходы 10»
   return names.sort(new Intl.Collator('ru', { numeric: true, sensitivity: 'base' }).compare);
 }
@@ -49,27 +51,30 @@ async function projectSummary(projectId, from, to, { campaigns = true, ad = '' }
   const prevFrom = addDays(prevTo, -(len - 1));
   const A = adCond(ad, 5);
   const args = [projectId, from, to, AD_PLATFORMS, ...adArg(ad)];
-  const [cur, prev, daily, byPlatform, byCampaign, analytics, ads, adList] = await Promise.all([
+  const [cur, prev, daily, byPlatform, byCampaign, analytics, ads, adList, fac] = await Promise.all([
     totals(projectId, from, to, ad),
     totals(projectId, prevFrom, prevTo, ad),
-    db.all(`SELECT date, ${SUMS} FROM stats_daily WHERE project_id=$1 AND date BETWEEN $2 AND $3 AND platform = ANY($4)${A} GROUP BY date ORDER BY date`, args),
-    db.all(`SELECT platform, ${SUMS} FROM stats_daily WHERE project_id=$1 AND date BETWEEN $2 AND $3 AND platform = ANY($4)${A} GROUP BY platform ORDER BY sum(spend) DESC`, args),
+    db.all(`SELECT date, ${SUMS} FROM stats_adj WHERE project_id=$1 AND date BETWEEN $2 AND $3 AND platform = ANY($4)${A} GROUP BY date ORDER BY date`, args),
+    db.all(`SELECT platform, ${SUMS} FROM stats_adj WHERE project_id=$1 AND date BETWEEN $2 AND $3 AND platform = ANY($4)${A} GROUP BY platform ORDER BY sum(spend) DESC`, args),
     campaigns
-      ? db.all(`SELECT platform, campaign_id, max(campaign_name) AS campaign_name, max(ad_name) AS ad_name, ${SUMS} FROM stats_daily WHERE project_id=$1 AND date BETWEEN $2 AND $3 AND platform = ANY($4)${A} GROUP BY platform, campaign_id ORDER BY sum(spend) DESC LIMIT 300`, args)
+      ? db.all(`SELECT platform, campaign_id, max(campaign_name) AS campaign_name, max(ad_name) AS ad_name, ${SUMS} FROM stats_adj WHERE project_id=$1 AND date BETWEEN $2 AND $3 AND platform = ANY($4)${A} GROUP BY platform, campaign_id ORDER BY sum(spend) DESC LIMIT 300`, args)
       : [],
-    db.all(`SELECT campaign_id, max(campaign_name) AS name, COALESCE(sum(clicks),0)::float AS visits, COALESCE(sum(leads),0)::float AS leads FROM stats_daily WHERE project_id=$1 AND date BETWEEN $2 AND $3 AND platform='metrika' GROUP BY campaign_id ORDER BY sum(clicks) DESC`, [projectId, from, to]),
+    db.all(`SELECT campaign_id, max(campaign_name) AS name, COALESCE(sum(clicks),0)::float AS visits, COALESCE(sum(leads),0)::float AS leads FROM stats_adj WHERE project_id=$1 AND date BETWEEN $2 AND $3 AND platform='metrika' GROUP BY campaign_id ORDER BY sum(clicks) DESC`, [projectId, from, to]),
     byAd(projectId, from, to),
     adNames(projectId),
+    db.one('SELECT count(*)::int AS n FROM spend_factors WHERE project_id=$1', [projectId]),
   ]);
 
   // заполняем пропущенные дни нулями, чтобы графики не «склеивали» провалы
   const map = new Map(daily.map((d) => [d.date, d]));
   const series = [];
-  for (let d = from; d <= to; d = addDays(d, 1)) series.push(map.get(d) || { date: d, impressions: 0, clicks: 0, spend: 0, leads: 0, revenue: 0 });
+  for (let d = from; d <= to; d = addDays(d, 1)) series.push(map.get(d) || { date: d, impressions: 0, clicks: 0, spend: 0, spend_platform: 0, leads: 0, revenue: 0 });
 
   return {
     from, to, prevFrom, prevTo,
     ad: ad || '',
+    // 'payments' — расход посчитан от платежей заказчика; 'platform' — по отчётам площадок
+    spendSource: fac.n ? 'payments' : 'platform',
     adNames: adList,
     byAd: ads,
     totals: cur,
@@ -90,24 +95,24 @@ async function compareItems(projectId, from, to, items) {
     const args = [projectId, from, to, it.platform, it.campaign_id];
     const where = 'project_id=$1 AND date BETWEEN $2 AND $3 AND platform=$4 AND campaign_id=$5';
     const [tot, daily] = await Promise.all([
-      db.one(`SELECT max(campaign_name) AS campaign_name, max(ad_name) AS ad_name, ${SUMS} FROM stats_daily WHERE ${where}`, args),
-      db.all(`SELECT date, ${SUMS} FROM stats_daily WHERE ${where} GROUP BY date`, args),
+      db.one(`SELECT max(campaign_name) AS campaign_name, max(ad_name) AS ad_name, ${SUMS} FROM stats_adj WHERE ${where}`, args),
+      db.all(`SELECT date, ${SUMS} FROM stats_adj WHERE ${where} GROUP BY date`, args),
     ]);
     const map = new Map(daily.map((d) => [d.date, d]));
     const series = [];
-    for (let d = from; d <= to; d = addDays(d, 1)) series.push(map.get(d) || { date: d, impressions: 0, clicks: 0, spend: 0, leads: 0, revenue: 0 });
+    for (let d = from; d <= to; d = addDays(d, 1)) series.push(map.get(d) || { date: d, impressions: 0, clicks: 0, spend: 0, spend_platform: 0, leads: 0, revenue: 0 });
     // «День кампании»: день 1 = первый день с активностью (показы/расход/клики/заявки)
     // за всю историю, не только за выбранный период. Ряд — от старта до конца периода, до 365 дней.
     const st = await db.one(
-      `SELECT min(date) AS start FROM stats_daily WHERE project_id=$1 AND platform=$2 AND campaign_id=$3 AND date <= $4
+      `SELECT min(date) AS start FROM stats_adj WHERE project_id=$1 AND platform=$2 AND campaign_id=$3 AND date <= $4
          AND (spend > 0 OR impressions > 0 OR clicks > 0 OR leads > 0)`, [projectId, it.platform, it.campaign_id, to]);
     const life = [];
     if (st && st.start) {
       const lifeTo = addDays(st.start, 364) < to ? addDays(st.start, 364) : to;
-      const ld = await db.all(`SELECT date, ${SUMS} FROM stats_daily WHERE project_id=$1 AND platform=$2 AND campaign_id=$3 AND date BETWEEN $4 AND $5 GROUP BY date`,
+      const ld = await db.all(`SELECT date, ${SUMS} FROM stats_adj WHERE project_id=$1 AND platform=$2 AND campaign_id=$3 AND date BETWEEN $4 AND $5 GROUP BY date`,
         [projectId, it.platform, it.campaign_id, st.start, lifeTo]);
       const lm = new Map(ld.map((d) => [d.date, d]));
-      for (let d = st.start, n = 1; d <= lifeTo; d = addDays(d, 1), n++) life.push({ day: n, ...(lm.get(d) || { date: d, impressions: 0, clicks: 0, spend: 0, leads: 0, revenue: 0 }), date: d });
+      for (let d = st.start, n = 1; d <= lifeTo; d = addDays(d, 1), n++) life.push({ day: n, ...(lm.get(d) || { date: d, impressions: 0, clicks: 0, spend: 0, spend_platform: 0, leads: 0, revenue: 0 }), date: d });
     }
     out.push({
       key: `${it.platform}::${it.campaign_id}`,
@@ -131,7 +136,7 @@ async function pacing(projectId, day = today()) {
   const plan = await db.one("SELECT * FROM plans WHERE project_id=$1 AND month=$2 AND platform=''", [projectId, ms]);
   const platformPlans = await db.all("SELECT * FROM plans WHERE project_id=$1 AND month=$2 AND platform<>''", [projectId, ms]);
   const fact = await totals(projectId, ms, day);
-  const byPlatform = await db.all(`SELECT platform, ${SUMS} FROM stats_daily WHERE project_id=$1 AND date BETWEEN $2 AND $3 GROUP BY platform`, [projectId, ms, day]);
+  const byPlatform = await db.all(`SELECT platform, ${SUMS} FROM stats_adj WHERE project_id=$1 AND date BETWEEN $2 AND $3 GROUP BY platform`, [projectId, ms, day]);
   const elapsed = diffDays(ms, day) + 1;
   const total = daysInMonth(day);
   const forecastSpend = fact.spend / elapsed * total;

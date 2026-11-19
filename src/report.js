@@ -50,6 +50,8 @@ function delta(cur, prev, goodUp = true) {
 }
 
 async function vatNote(projectId) {
+  const pay = await db.one('SELECT count(*)::int AS n FROM spend_factors WHERE project_id=$1', [projectId]);
+  if (pay.n) return 'Затраты рассчитаны по платежам заказчика и распределены по дням пропорционально фактическому расходованию бюджета.';
   const rows = await db.all(
     `SELECT settings FROM integrations WHERE project_id=$1 AND enabled AND (
        (platform='gsheet' AND settings->>'role'='spend') OR platform='meta')`, [projectId]);

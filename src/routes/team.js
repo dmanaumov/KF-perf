@@ -9,6 +9,7 @@ const seo = require('../seo');
 const geo = require('../geo');
 const connectors = require('../connectors');
 const settings = require('../settings');
+const payments = require('../payments');
 const { PLATFORMS, BY_ID, AREAS, TASK_STATUSES } = require('../platforms');
 const { today, monthStart, monthEnd, isDate, addDays } = require('../dates');
 
@@ -142,10 +143,10 @@ r.get('/overview', wrap(async (req, res) => {
   const ids = projects.map((p) => p.id);
   const totals = ids.length ? await db.one(
     `SELECT COALESCE(sum(spend),0)::float AS spend, COALESCE(sum(leads),0)::float AS leads, COALESCE(sum(revenue),0)::float AS revenue
-     FROM stats_daily WHERE project_id = ANY($1) AND date BETWEEN $2 AND $3 AND platform <> 'metrika'`, [ids, ms, d]) : { spend: 0, leads: 0, revenue: 0 };
+     FROM stats_adj WHERE project_id = ANY($1) AND date BETWEEN $2 AND $3 AND platform <> 'metrika'`, [ids, ms, d]) : { spend: 0, leads: 0, revenue: 0 };
   const budget = rows.reduce((s, x) => s + (x.pacing.budget || 0), 0);
   const daily = ids.length ? await db.all(
-    `SELECT date, COALESCE(sum(spend),0)::float AS spend, COALESCE(sum(leads),0)::float AS leads FROM stats_daily
+    `SELECT date, COALESCE(sum(spend),0)::float AS spend, COALESCE(sum(leads),0)::float AS leads FROM stats_adj
      WHERE project_id = ANY($1) AND date BETWEEN $2 AND $3 AND platform <> 'metrika' GROUP BY date ORDER BY date`, [ids, addDays(d, -29), d]) : [];
   const levelOrder = { high: 0, mid: 1, low: 2 };
   res.json({
@@ -286,6 +287,48 @@ r.put(`${P}/plans`, loadProject, wrap(async (req, res) => {
   res.json({ ok: true });
 }));
 
+// ---------- платежи заказчика ----------
+// Суммы, которые внёс клиент (до налогов и комиссий). Если они есть, «расход» во всех
+// отчётах = платёж, разложенный по дням пропорционально тратам площадок.
+r.get(`${P}/payments`, loadProject, wrap(async (req, res) => {
+  res.json(await payments.list(req.project.id));
+}));
+
+function paymentBody(b) {
+  const amount = numOrNull(String(b.amount ?? '').replace(/\s/g, '').replace(',', '.'));
+  if (!isDate(b.date)) return { error: 'Укажите дату платежа' };
+  if (amount === null || amount <= 0) return { error: 'Укажите сумму платежа' };
+  const until = b.until ? (isDate(b.until) ? b.until : undefined) : null;
+  if (until === undefined) return { error: 'Неверная дата «по»' };
+  if (until && until < b.date) return { error: '«По дату» раньше даты платежа' };
+  return { date: b.date, amount, until, note: String(b.note || '').trim().slice(0, 300) || null };
+}
+
+r.post(`${P}/payments`, loadProject, wrap(async (req, res) => {
+  const v = paymentBody(req.body || {});
+  if (v.error) return bad(res, v.error);
+  await db.q('INSERT INTO client_payments (project_id, date, amount, until, note, created_by) VALUES ($1,$2,$3,$4,$5,$6)',
+    [req.project.id, v.date, v.amount, v.until, v.note, req.user.id]);
+  await payments.recalc(req.project.id);
+  res.json(await payments.list(req.project.id));
+}));
+
+r.put(`${P}/payments/:payid`, loadProject, wrap(async (req, res) => {
+  const v = paymentBody(req.body || {});
+  if (v.error) return bad(res, v.error);
+  const out = await db.one('UPDATE client_payments SET date=$3, amount=$4, until=$5, note=$6 WHERE id=$1 AND project_id=$2 RETURNING id',
+    [+req.params.payid, req.project.id, v.date, v.amount, v.until, v.note]);
+  if (!out) return bad(res, 'Платёж не найден', 404);
+  await payments.recalc(req.project.id);
+  res.json(await payments.list(req.project.id));
+}));
+
+r.delete(`${P}/payments/:payid`, loadProject, wrap(async (req, res) => {
+  await db.q('DELETE FROM client_payments WHERE id=$1 AND project_id=$2', [+req.params.payid, req.project.id]);
+  await payments.recalc(req.project.id);
+  res.json(await payments.list(req.project.id));
+}));
+
 r.get(`${P}/syncs`, loadProject, wrap(async (req, res) => {
   res.json(await db.all(
     `SELECT r.*, i.platform, i.title FROM sync_runs r LEFT JOIN integrations i ON i.id=r.integration_id
@@ -355,6 +398,7 @@ r.put(I, loadProject, wrap(loadIntegration), wrap(async (req, res) => {
 
 r.delete(I, loadProject, wrap(loadIntegration), wrap(async (req, res) => {
   await db.q('DELETE FROM integrations WHERE id=$1', [req.integration.id]);
+  await payments.recalc(req.project.id);
   res.json({ ok: true });
 }));
 
