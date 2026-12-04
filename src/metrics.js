@@ -38,8 +38,21 @@ async function projectCurrencyScale(projectId, targetCur) {
   const base = 'RUB';
   const target = normCur(targetCur || base);
   if (target === base) return { base, target, scale: 1 };
-  const ints = await db.all("SELECT platform, settings FROM integrations WHERE project_id=$1 AND enabled", [projectId]);
-  const fx = ints.map((i) => fxFromSettings(i.settings)).find((x) => x && x > 0) || 1;
+  const spend = await db.one(
+    `SELECT settings FROM integrations
+     WHERE project_id=$1 AND enabled AND platform='gsheet' AND settings->>'role'='spend'
+     ORDER BY id LIMIT 1`,
+    [projectId]
+  );
+  const meta = await db.one(
+    `SELECT settings FROM integrations
+     WHERE project_id=$1 AND enabled AND platform='meta'
+     ORDER BY id LIMIT 1`,
+    [projectId]
+  );
+  const fx = [spend && spend.settings, meta && meta.settings]
+    .map((s) => fxFromSettings(s))
+    .find((x) => x && x > 0) || 1;
   if (target === 'USD') return { base, target, scale: 1 / fx };
   if (target === 'RUB') return { base, target, scale: 1 };
   return { base, target, scale: 1 };
