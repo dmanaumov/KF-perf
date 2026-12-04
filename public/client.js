@@ -3,20 +3,28 @@
   const { F, esc, Charts } = window.KF;
   const $ = (s) => document.querySelector(s);
   const token = location.pathname.split('/')[2];
-  const curParam = new URLSearchParams(location.search).get('cur');
+  const q = new URLSearchParams(location.search);
+  const curParam = q.get('cur');
   const app = $('#app');
   const STATUS = { backlog: 'В планах', todo: 'В планах', in_progress: 'В работе', review: 'На проверке', done: 'Сделано' };
   const AREA = { ads: 'Реклама', seo: 'SEO', geo: 'GEO / AI', analytics: 'Аналитика', creative: 'Креативы', other: 'Прочее' };
   const ENG = { openai: 'ChatGPT', perplexity: 'Perplexity', gemini: 'Gemini', anthropic: 'Claude', deepseek: 'DeepSeek', yandexgpt: 'YandexGPT' };
-  let period = 'month';
+  let period = (q.get('from') && q.get('to') && q.get('from') <= q.get('to')) ? { from: q.get('from'), to: q.get('to') } : 'month';
+  const isCustomPeriod = () => typeof period === 'object' && period && period.from && period.to;
   let today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Moscow' }).format(new Date());
   const addDays = (d, n) => { const t = new Date(d + 'T00:00:00Z'); t.setUTCDate(t.getUTCDate() + n); return t.toISOString().slice(0, 10); };
   const ms = (d) => d.slice(0, 8) + '01';
   const me = (d) => { const [y, m] = d.split('-').map(Number); return d.slice(0, 8) + String(new Date(Date.UTC(y, m, 0)).getUTCDate()).padStart(2, '0'); };
   const range = () => {
+    if (isCustomPeriod()) return [period.from, period.to];
     if (period === 'month') return [ms(today), today];
     if (period === 'prev') { const p = ms(addDays(ms(today), -1)); return [p, me(p)]; }
     return [addDays(today, -(+period - 1)), today];
+  };
+  const applyCustomPeriod = (from, to) => {
+    if (!from || !to || from > to) return false;
+    period = { from, to };
+    return true;
   };
 
   async function load() {
@@ -47,7 +55,7 @@
     app.innerHTML = `
       <div class="client-top"><div class="in">
         <div class="row between"><div class="brand" style="padding:0"><div class="brand-mark">КФ</div><div class="brand-name">КонтентФерма<small>отчёт по продвижению</small></div></div>
-        <div class="row"><a class="btn sm" id="pdf" download style="background:#fff;color:var(--kf-green);border-color:#fff">⬇ PDF-отчёт</a><div class="seg" id="per">${[['month', 'Этот месяц'], ['prev', 'Прошлый месяц'], ['30', '30 дней'], ['90', '90 дней']].map(([k, l]) => `<button data-p="${k}" class="${k === period ? 'active' : ''}">${l}</button>`).join('')}</div></div></div>
+        <div class="row"><a class="btn sm" id="pdf" download style="background:#fff;color:var(--kf-green);border-color:#fff">⬇ PDF-отчёт</a><div class="row" style="gap:8px;align-items:center"><div class="seg" id="per">${[['month', 'Этот месяц'], ['prev', 'Прошлый месяц'], ['30', '30 дней'], ['90', '90 дней']].map(([k, l]) => `<button data-p="${k}" class="${(isCustomPeriod() ? false : period === k) ? 'active' : ''}">${l}</button>`).join('')}<button data-p="custom" class="${isCustomPeriod() ? 'active' : ''}">Свой период</button></div><input class="inp" type="date" id="from" value="${range()[0]}" style="width:auto"><span class="faint">—</span><input class="inp" type="date" id="to" value="${range()[1]}" style="width:auto"><button class="btn sm" id="apply">Применить</button></div></div></div>
         <h1>${esc(d.project.name)}</h1>
         <div class="sub">${F.date(s.from)} — ${F.date(s.to)}${d.project.manager ? ` · ваш менеджер: ${esc(d.project.manager)}` : ''}</div>
       </div></div>
@@ -104,7 +112,10 @@
           ${d.changelog.map((c) => `<tr><td class="faint nowrap" style="width:80px">${F.date(c.date)}</td><td>${esc(c.text)}</td><td class="faint">${AREA[c.area] || ''}</td></tr>`).join('')}</tbody></table></div></div>` : ''}
         <p class="faint" style="text-align:center;font-size:12px;margin-top:28px">Данные обновляются автоматически из рекламных кабинетов и Яндекс Метрики · КонтентФерма</p>
       </div>`;
-    document.querySelectorAll('#per button').forEach((b) => { b.onclick = () => { period = b.dataset.p; load(); }; });
+    document.querySelectorAll('#per button').forEach((b) => { b.onclick = () => { period = b.dataset.p === 'custom' ? { from: range()[0], to: range()[1] } : b.dataset.p; load(); }; });
+    $('#apply').onclick = () => { if (!applyCustomPeriod($('#from').value, $('#to').value)) return; load(); };
+    $('#from').onkeydown = (e) => { if (e.key === 'Enter') $('#apply').click(); };
+    $('#to').onkeydown = (e) => { if (e.key === 'Enter') $('#apply').click(); };
     const [pf, pt] = range();
     $('#pdf').href = `/api/client/${encodeURIComponent(token)}/report.pdf?from=${pf}&to=${pt}`;
     if (hasAds) {

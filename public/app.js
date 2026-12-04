@@ -357,17 +357,29 @@
     ['month', 'Этот месяц'], ['prev', 'Прошлый месяц'], ['7', '7 дней'], ['30', '30 дней'], ['90', '90 дней'],
   ];
   let period = 'month';
+  const isCustomPeriod = () => typeof period === 'object' && period && period.from && period.to;
   function periodRange() {
+    if (isCustomPeriod()) return [period.from, period.to];
     const t = today();
     if (period === 'month') return [monthStart(t), t];
     if (period === 'prev') return [prevMonth(t), monthEnd(prevMonth(t))];
     return [addDays(t, -(+period - 1)), t];
   }
+  const periodQuery = () => {
+    if (isCustomPeriod()) return { from: period.from, to: period.to };
+    return { per: period };
+  };
+  const applyCustomPeriod = (from, to) => {
+    if (!from || !to || from > to) return false;
+    period = { from, to };
+    return true;
+  };
 
   async function pageProject(main, id, tab) {
     const p = await get(`/projects/${id}`);
     const hq = hashQuery();
-    if (hq.get('per') && PERIODS.some(([k]) => k === hq.get('per'))) period = hq.get('per');
+    if (hq.get('from') && hq.get('to') && hq.get('from') <= hq.get('to')) applyCustomPeriod(hq.get('from'), hq.get('to'));
+    else if (hq.get('per') && PERIODS.some(([k]) => k === hq.get('per'))) period = hq.get('per');
     if (hq.has('ad')) adFilter[id] = hq.get('ad');
     if (hq.get('cur')) projectCurView[id] = normCur(hq.get('cur'));
     const cur = projectCurView[id] || normCur(p.currency);
@@ -435,9 +447,37 @@
   }
 
   function periodSeg(cb) {
-    return `<div class="seg" id="perseg">${PERIODS.map(([k, l]) => `<button data-p="${k}" class="${k === period ? 'active' : ''}">${l}</button>`).join('')}</div>`;
+    const [from, to] = periodRange();
+    const act = (k) => (isCustomPeriod() ? k === 'custom' : k === period);
+    return `<div class="row" style="gap:10px;align-items:center;flex-wrap:wrap">
+      <div class="seg" id="perseg">${PERIODS.map(([k, l]) => `<button data-p="${k}" class="${act(k) ? 'active' : ''}">${l}</button>`).join('')}<button data-p="custom" class="${act('custom') ? 'active' : ''}">Свой период</button></div>
+      <div class="row" style="gap:6px;align-items:center">
+        <input class="inp" type="date" id="pfrom" value="${from}" style="width:auto">
+        <span class="faint">—</span>
+        <input class="inp" type="date" id="pto" value="${to}" style="width:auto">
+        <button class="btn sm" type="button" id="papply">Применить</button>
+      </div>
+    </div>`;
   }
-  function bindPeriod(root, cb) { $$('#perseg button', root).forEach((b) => { b.onclick = () => { period = b.dataset.p; cb(); }; }); }
+  function bindPeriod(root, cb) {
+    $$('#perseg button', root).forEach((b) => {
+      b.onclick = () => {
+        if (b.dataset.p === 'custom') {
+          const [from, to] = periodRange();
+          period = { from, to };
+        } else period = b.dataset.p;
+        cb();
+      };
+    });
+    $('#papply', root).onclick = () => {
+      const from = $('#pfrom', root).value;
+      const to = $('#pto', root).value;
+      if (!applyCustomPeriod(from, to)) return toast('Укажите корректный период', true);
+      cb();
+    };
+    $('#pfrom', root).onkeydown = (e) => { if (e.key === 'Enter') $('#papply', root).click(); };
+    $('#pto', root).onkeydown = (e) => { if (e.key === 'Enter') $('#papply', root).click(); };
+  }
 
   // KPI-плитки + график — используются и в клиентском кабинете (см. client.js)
   // Фильтр «Объявление» (ad_name) — один на проект, общий для «Сводки» и «Кампаний»
@@ -544,7 +584,7 @@
       </div>`;
     bindPeriod(body, () => tabSummary(body, p));
     bindAd(body, p, () => tabSummary(body, p));
-    $('#share-sum', body).onclick = () => copyLink(`p/${p.id}/summary`, { per: period, ad: adFilter[p.id], cur: projectCurView[p.id] || normCur(p.currency) }, 'сводку');
+    $('#share-sum', body).onclick = () => copyLink(`p/${p.id}/summary`, { ...periodQuery(), ad: adFilter[p.id], cur: projectCurView[p.id] || normCur(p.currency) }, 'сводку');
     const daysInMonth = +monthEnd(pc.month).slice(8);
     Charts.bars($('#c1'), s.daily.map((d) => ({ x: d.date, y: d.spend })), { height: 170, ref: plan.budget ? plan.budget / daysInMonth : null, refLabel: plan.budget ? 'план/день' : '' });
     Charts.bars($('#c2'), s.daily.map((d) => ({ x: d.date, y: d.leads })), { height: 170, color: 'var(--chart-2)', axisFmt: F.int, fmt: F.int });
@@ -607,7 +647,7 @@
       <div class="card"><div class="row cmp-bar" id="cmpbar"></div><div class="table-wrap" id="ctab"></div></div>`;
     bindPeriod(body, () => tabCampaigns(body, p));
     bindAd(body, p, () => tabCampaigns(body, p));
-    $('#share-camp', body).onclick = () => copyLink(`p/${p.id}/campaigns`, { per: period, ad: adFilter[p.id], cur: projectCurView[p.id] || normCur(p.currency) }, 'кампании');
+    $('#share-camp', body).onclick = () => copyLink(`p/${p.id}/campaigns`, { ...periodQuery(), ad: adFilter[p.id], cur: projectCurView[p.id] || normCur(p.currency) }, 'кампании');
     // ссылка на сравнение: отмечаем гипотезы и сразу открываем попап
     const hq = hashQuery();
     if (hq.get('cmp') && !body.dataset.cmpOpened) {
@@ -676,7 +716,7 @@
         let axis = init.axis || 'date';
         $$('#cmpm button', el).forEach((x) => x.classList.toggle('active', x.dataset.m === metric));
         $$('#cmpx button', el).forEach((x) => x.classList.toggle('active', x.dataset.x === axis));
-        $('#share-cmp', el).onclick = () => copyLink(`p/${p.id}/campaigns`, { per: period, ad: adFilter[p.id], cur, cmp: JSON.stringify(items), ax: axis === 'day' ? 'day' : '', m: metric !== 'leads' ? metric : '' }, 'сравнение');
+        $('#share-cmp', el).onclick = () => copyLink(`p/${p.id}/campaigns`, { ...periodQuery(), ad: adFilter[p.id], cur, cmp: JSON.stringify(items), ax: axis === 'day' ? 'day' : '', m: metric !== 'leads' ? metric : '' }, 'сравнение');
         const val = (dd, m) => (m === 'cpl' ? (dd.leads ? dd.spend / dd.leads : null) : dd[m]);
         const drawLine = () => {
           const byDay = axis === 'day';
