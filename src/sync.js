@@ -2,6 +2,7 @@ const settings = require('./settings');
 const db = require('./db');
 const secrets = require('./secrets');
 const connectors = require('./connectors');
+const sales = require('./sales');
 const { today, addDays } = require('./dates');
 
 // replace: true — источник отдаёт данные целиком (Google-таблица): сначала
@@ -42,6 +43,7 @@ async function syncIntegration(id, { dateFrom, dateTo } = {}) {
   if (running.has(id)) throw new Error('Синхронизация уже идёт');
   const integ = await db.one('SELECT * FROM integrations WHERE id=$1', [id]);
   if (!integ) throw new Error('Подключение не найдено');
+  const project = await db.one('SELECT id, name, client_name FROM projects WHERE id=$1', [integ.project_id]);
   const conn = connectors.get(integ.platform);
   if (!conn) throw new Error('Для этой площадки нет API-коннектора — используйте ручной ввод или CSV');
   running.add(id);
@@ -52,9 +54,13 @@ async function syncIntegration(id, { dateFrom, dateTo } = {}) {
     const from = dateFrom || addDays(to, -(integ.last_sync_at ? sch.syncLookbackDays : sch.syncInitialDays));
     const rows = await conn.fetchStats(secrets.decrypt(integ.credentials_enc), integ.settings || {}, from, to);
     const n = await upsertRows(integ, rows, { replace: !!conn.replace });
+    let salesPush = null;
+    if (integ.platform === 'gsheet' && (integ.settings || {}).role === 'leads' && rows.leads && rows.leads.length) {
+      salesPush = await sales.pushLeads(project, rows.leads, { sheetKey: integ.settings.url || `integration:${integ.id}` });
+    }
     await db.q("UPDATE integrations SET status='ok', last_sync_at=now(), last_error=NULL WHERE id=$1", [id]);
     await db.q("UPDATE sync_runs SET status='ok', finished_at=now(), rows=$2 WHERE id=$1", [run.id, n]);
-    return { rows: n, from, to, meta: rows.meta || null };
+    return { rows: n, from, to, meta: { ...(rows.meta || {}), sales: salesPush } };
   } catch (err) {
     await db.q("UPDATE integrations SET status='error', last_error=$2 WHERE id=$1", [id, err.message.slice(0, 1000)]);
     await db.q("UPDATE sync_runs SET status='error', finished_at=now(), error=$2 WHERE id=$1", [run.id, err.message.slice(0, 1000)]);

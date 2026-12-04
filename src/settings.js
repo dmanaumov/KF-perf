@@ -9,6 +9,7 @@ const GROUPS = [
   { id: 'seo', label: 'SEO — Yandex Search API', help: 'Съём позиций в Яндексе. Ключ сервисного аккаунта Yandex Cloud с ролью search-api.webSearch.user (можно тот же, что в PR-мониторинге).' },
   { id: 'google', label: 'Google Ads — общие доступы агентства', help: 'Developer token из MCC агентства и OAuth-клиент из Google Cloud Console. Refresh token и Customer ID клиента вводятся в проекте при подключении канала.' },
   { id: 'meta', label: 'Meta / Instagram', help: 'Токены рекламных аккаунтов вводятся в проекте. Здесь — только версия Graph API.' },
+  { id: 'sales', label: 'Sales Portal', help: 'Сюда уходят новые лиды из таблиц Performance. Нужны URL портала и API key.' },
   { id: 'ai', label: 'GEO — AI-движки', help: 'Движок участвует в проверках, если задан его ключ. Веб-поиск — ответы ближе к тому, что видит пользователь, но дороже.' },
   { id: 'schedule', label: 'Автообновление', help: 'Как часто портал сам обновляет данные.' },
 ];
@@ -24,6 +25,9 @@ const FIELDS = [
   { key: 'GOOGLE_ADS_API_VERSION', group: 'google', label: 'Версия API', def: 'v21' },
 
   { key: 'META_API_VERSION', group: 'meta', label: 'Версия Graph API', def: 'v21.0' },
+
+  { key: 'SALES_PORTAL_URL', group: 'sales', label: 'URL портала', def: 'https://sales.kontentferma.com' },
+  { key: 'SALES_PORTAL_API_KEY', group: 'sales', label: 'API key', secret: true },
 
   { key: 'OPENAI_API_KEY', group: 'ai', engine: 'openai', label: 'ChatGPT (OpenAI) — ключ', secret: true },
   { key: 'OPENAI_MODEL', group: 'ai', engine: 'openai', label: 'модель', def: 'gpt-4.1-mini' },

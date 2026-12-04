@@ -5,6 +5,7 @@ const auth = require('../auth');
 const secrets = require('../secrets');
 const metrics = require('../metrics');
 const sync = require('../sync');
+const sales = require('../sales');
 const seo = require('../seo');
 const geo = require('../geo');
 const connectors = require('../connectors');
@@ -458,12 +459,51 @@ async function projectSheets(pid) {
   const out = {};
   for (const role of SHEET_ROLES) {
     const i = list.find((x) => (x.settings || {}).role === role);
-    out[role] = i ? { id: i.id, url: i.settings.url || '', default_platform: i.settings.default_platform || 'other', rate: i.settings.rate || '', vat: i.settings.vat || '', all_sheets: String(i.settings.all_sheets) === 'true', status: i.status, last_sync_at: i.last_sync_at, last_error: i.last_error, rows: i.rows_count, first_date: i.first_date, last_date: i.last_date } : null;
+    out[role] = i ? { id: i.id, url: i.settings.url || '', default_platform: i.settings.default_platform || 'other', rate: i.settings.rate || '', vat: i.settings.vat || '', all_sheets: String(i.settings.all_sheets) === 'true', field_map: i.settings.field_map || {}, status: i.status, last_sync_at: i.last_sync_at, last_error: i.last_error, rows: i.rows_count, first_date: i.first_date, last_date: i.last_date } : null;
   }
   return out;
 }
 
 r.get(`${P}/sheets`, loadProject, wrap(async (req, res) => res.json(await projectSheets(req.project.id))));
+
+r.get(`${P}/sheets/lead-push-log`, loadProject, wrap(async (req, res) => {
+  const limit = Math.max(1, Math.min(200, parseInt(req.query.limit, 10) || 50));
+  res.json(await sales.listLogs(req.project.id, limit));
+}));
+
+r.get(`${P}/sheets/preview`, loadProject, wrap(async (req, res) => {
+  const role = req.query.role === 'spend' ? 'spend' : 'leads';
+  const i = await db.one("SELECT * FROM integrations WHERE project_id=$1 AND platform='gsheet' AND settings->>'role'=$2", [req.project.id, role]);
+  if (!i) return bad(res, 'Таблица не подключена');
+  const prev = await connectors.get('gsheet').preview(i.settings || {});
+  res.json({
+    headers: prev.headers || [],
+    errors: prev.errors || [],
+    mapping: i.settings.field_map || {},
+  });
+}));
+
+r.post(`${P}/sheets/test-lead-push`, loadProject, wrap(async (req, res) => {
+  const role = req.body && req.body.role === 'spend' ? 'spend' : 'leads';
+  const i = await db.one("SELECT * FROM integrations WHERE project_id=$1 AND platform='gsheet' AND settings->>'role'=$2", [req.project.id, role]);
+  if (!i) return bad(res, 'Таблица лидов не подключена');
+  const gs = connectors.get('gsheet');
+  const rows = await gs.fetchStats(null, i.settings || {});
+  const lead = (rows.leads && rows.leads[0]) || null;
+  if (!lead) return bad(res, 'В таблице нет лидов для тестовой отправки');
+  const project = await db.one('SELECT id, name, client_name FROM projects WHERE id=$1', [req.project.id]);
+  const payload = sales.leadPayload(lead, { project, sheetKey: i.settings.url || `integration:${i.id}`, rowNo: 1 });
+  try {
+    const result = await sales.pushLead(payload);
+    const status = result.ok ? (result.status === 201 ? 'created' : 'updated') : 'error';
+    await sales.logAttempt(project.id, payload, result, { sheetKey: i.settings.url || `integration:${i.id}`, status, error: result.ok ? null : (result.body && (result.body.message || result.body.error)) || `HTTP ${result.status}` });
+    if (!result.ok) return res.status(502).json({ ok: false, message: (result.body && (result.body.message || result.body.error)) || `HTTP ${result.status}`, result, payload });
+    res.json({ ok: true, result, payload });
+  } catch (err) {
+    await sales.logAttempt(project.id, payload, null, { sheetKey: i.settings.url || `integration:${i.id}`, error: err.message });
+    res.status(502).json({ ok: false, message: err.message, payload });
+  }
+}));
 
 r.put(`${P}/sheets`, loadProject, wrap(async (req, res) => {
   const gs = connectors.get('gsheet');
@@ -484,7 +524,11 @@ r.put(`${P}/sheets`, loadProject, wrap(async (req, res) => {
     if (rate && !(parseFloat(rate) > 0)) return bad(res, 'Курс валюты должен быть положительным числом');
     const vat = String(b[role].vat || '').replace(',', '.').replace('%', '').trim();
     if (vat && !(parseFloat(vat) >= 0 && parseFloat(vat) < 100)) return bad(res, 'НДС — число процентов от 0 до 99');
-    const settingsObj = { url, role, default_platform: def, rate: rate || '', vat: vat || '', all_sheets: !!b[role].all_sheets };
+    let fieldMap = b[role].field_map || {};
+    if (typeof fieldMap === 'string') {
+      try { fieldMap = JSON.parse(fieldMap); } catch (e) { fieldMap = {}; }
+    }
+    const settingsObj = { url, role, default_platform: def, rate: rate || '', vat: vat || '', all_sheets: !!b[role].all_sheets, field_map: fieldMap };
     let id;
     if (cur) {
       await db.q("UPDATE integrations SET settings=$2, enabled=true, status='never' WHERE id=$1 AND $3::text IS NOT NULL", [cur.id, settingsObj, url]);

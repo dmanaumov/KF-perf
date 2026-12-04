@@ -425,7 +425,7 @@
   const projectCurView = {};
   const currencyOpts = (cur) => [['RUB', '₽ RUB'], ['USD', '$ USD']].map(([c, l]) => opt(c, l, cur)).join('');
   const adSeg = (s, p) => (s.adNames && s.adNames.length ? `<div class="row ad-seg" style="margin:-4px 0 16px;gap:6px">
-      <span class="faint" style="font-size:12.5px;font-weight:700">Компания:</span>
+      <span class="faint" style="font-size:12.5px;font-weight:700">Кампания / объявление / креатив:</span>
       <div class="ad-scroll">
         <button type="button" class="ad-arr" data-dir="-1" aria-label="Прокрутить влево">‹</button>
         <div class="seg" id="adseg"><button data-ad="" class="${!s.ad ? 'active' : ''}">Все</button>${s.adNames.map((a) => `<button data-ad="${esc(a)}" class="${s.ad === a ? 'active' : ''}">${esc(a)}</button>`).join('')}</div>
@@ -463,8 +463,8 @@
       <td class="r">${F.money(r.spend)}</td><td class="r">${F.int(r.impressions)}</td><td class="r">${F.int(r.clicks)}</td><td class="r">${F.pct(r.ctr, 2)}</td>
       <td class="r strong">${F.int(r.leads)}</td><td class="r strong">${F.money(r.cpl)}</td><td class="r">${F.pct(r.cr, 1)}</td>
       <td style="width:120px"><span class="mini-bar"><span style="width:${sum.leads ? r.leads / sum.leads * 100 : 0}%"></span></span></td></tr>`;
-    return `<div class="card mt"><div class="card-head"><h3>Раскладка по компаниям</h3><span class="hint">за период · клик по строке — показать только его</span></div>
-      <div class="table-wrap"><table class="t"><thead><tr><th>Компания</th><th class="r">Расход</th><th class="r">Показы</th><th class="r">Клики</th><th class="r">CTR</th><th class="r">${sales ? 'Конв.' : 'Лиды'}</th><th class="r">CPL</th><th class="r">CR</th><th>Доля лидов</th></tr></thead><tbody>
+    return `<div class="card mt"><div class="card-head"><h3>Раскладка по кампаниям / объявлениям / креативам</h3><span class="hint">за период · клик по строке — показать только его</span></div>
+      <div class="table-wrap"><table class="t"><thead><tr><th>Кампания / объявление / креатив</th><th class="r">Расход</th><th class="r">Показы</th><th class="r">Клики</th><th class="r">CTR</th><th class="r">${sales ? 'Конв.' : 'Лиды'}</th><th class="r">CPL</th><th class="r">CR</th><th>Доля лидов</th></tr></thead><tbody>
       ${line(d(sum), 'Все (суммарно)', '', 'ad-total')}
       ${s.byAd.map((r) => line(d(r), r.ad_name ? esc(r.ad_name) : '<span class="faint">без компании</span>', r.ad_name || '')).join('')}
       </tbody></table></div></div>`;
@@ -566,7 +566,7 @@
     const draw = () => {
       const rows = s.byCampaign.filter((c) => !filter || c.platform === filter).sort((a, b) => (b[sort] ?? -1) - (a[sort] ?? -1));
       const tot = rows.reduce((o, r) => { ['impressions', 'clicks', 'spend', 'leads', 'revenue'].forEach((k) => { o[k] += r[k]; }); return o; }, { impressions: 0, clicks: 0, spend: 0, leads: 0, revenue: 0 });
-      $('#ctab').innerHTML = `<table class="t"><thead><tr><th style="width:30px"></th><th>Канал</th><th>Кампания</th>${hasAd ? '<th>Компания</th>' : ''}
+      $('#ctab').innerHTML = `<table class="t"><thead><tr><th style="width:30px"></th><th>Канал</th><th>Кампания / объявление / креатив</th>${hasAd ? '<th>Компания</th>' : ''}
         ${[['impressions', 'Показы'], ['clicks', 'Клики'], ['ctr', 'CTR'], ['spend', 'Расход'], ['leads', 'Лиды'], ['cpl', 'CPL'], ['cr', 'CR']].map(([k, l]) => `<th class="r" style="cursor:pointer" data-s="${k}">${l}${sort === k ? ' ↓' : ''}</th>`).join('')}</tr></thead><tbody>
         ${rows.map((c) => `<tr class="${sel.has(keyOf(c)) ? 'cmp-on' : ''}"><td><input type="checkbox" class="cmp-ck" data-k="${esc(keyOf(c))}" ${sel.has(keyOf(c)) ? 'checked' : ''} ${!sel.has(keyOf(c)) && sel.size >= MAXC ? 'disabled' : ''}></td><td>${pchip(c.platform)}</td><td class="strong">${esc(c.campaign_name || c.campaign_id || '—')}</td>${hasAd ? `<td>${esc(c.ad_name || '')}</td>` : ''}<td class="r">${F.int(c.impressions)}</td><td class="r">${F.int(c.clicks)}</td><td class="r">${F.pct(c.ctr, 2)}</td><td class="r strong">${F.money(c.spend)}</td><td class="r strong">${F.int(c.leads)}</td><td class="r">${F.money(c.cpl)}</td><td class="r">${F.pct(c.cr, 1)}</td></tr>`).join('') || '<tr><td colspan="${hasAd ? 11 : 10}"><div class="empty">Нет данных за период</div></td></tr>'}
         </tbody>${rows.length ? `<tfoot><tr><td colspan="${hasAd ? 4 : 3}">Итого</td><td class="r">${F.int(tot.impressions)}</td><td class="r">${F.int(tot.clicks)}</td><td class="r">${F.pct(tot.clicks / tot.impressions * 100, 2)}</td><td class="r">${F.money(tot.spend)}</td><td class="r">${F.int(tot.leads)}</td><td class="r">${F.money(tot.leads ? tot.spend / tot.leads : null)}</td><td class="r">${F.pct(tot.leads / tot.clicks * 100, 1)}</td></tr></tfoot>` : ''}</table>`;
@@ -1012,11 +1012,75 @@
   async function sheetsBlock(box, p, onSaved) {
     const d = await get(`/projects/${p.id}/sheets`);
     const adPl = S.meta.platforms.filter((x) => x.kind === 'ads');
+    const LEAD_FIELDS = [
+      ['date', 'Метка времени'],
+      ['externalId', 'External ID'],
+      ['company', 'Компания'],
+      ['contact', 'Контакт / имя'],
+      ['email', 'Email'],
+      ['phone', 'Телефон'],
+      ['source', 'Источник'],
+      ['platform', 'Платформа'],
+      ['stage', 'Стадия'],
+      ['value', 'Сумма'],
+      ['nextAction', 'Следующее действие'],
+      ['nextActionAt', 'Дата следующего действия'],
+      ['utm_source', 'UTM source'],
+      ['utm_medium', 'UTM medium'],
+      ['utm_campaign', 'UTM campaign'],
+      ['utm_content', 'UTM content'],
+      ['utm_term', 'UTM term'],
+      ['product', 'Продукт'],
+      ['query', 'Запрос'],
+      ['ad_id', 'ad_id'],
+      ['campaign_id', 'campaign_id'],
+      ['adset_id', 'adset_id'],
+      ['form_id', 'form_id'],
+    ];
     const st = (x) => {
       if (!x) return '<span class="faint">не подключена</span>';
       if (x.status === 'error') return `<span class="chip bad">ошибка</span> <span class="err" style="color:var(--bad);font-size:12.5px">${esc(x.last_error || '')}</span>`;
       if (x.status === 'never') return '<span class="chip warn">ещё не загружена</span>';
       return `<span class="chip good">загружено</span> <span class="faint" style="font-size:12.5px">${F.int(x.rows)} строк${x.first_date ? ` · ${F.date(x.first_date)} — ${F.date(x.last_date)}` : ''} · обновлено ${F.ago(x.last_sync_at)}</span>`;
+    };
+    const mapCount = (x) => Object.keys((x && x.field_map) || {}).length;
+    const leadMapModal = async () => {
+      try {
+        const prev = d.leads && d.leads.field_map ? d.leads.field_map : {};
+        const preview = await get(`/projects/${p.id}/sheets/preview?role=leads`);
+        const headers = (preview.headers || []).filter(Boolean);
+        const optHeader = (v) => `<option value="${esc(v)}">${esc(v)}</option>`;
+        const rows = LEAD_FIELDS.map(([field, label]) => `<tr>
+          <td class="strong">${esc(label)}</td>
+          <td><select class="inp" data-field="${field}" style="width:100%">
+            <option value="">— не использовать —</option>
+            ${headers.map(optHeader).join('')}
+          </select></td>
+        </tr>`).join('');
+        modal('Конструктор полей таблицы лидов', `
+          <p class="muted" style="margin-top:0">Сопоставьте колонку таблицы с сущностью. Всё, что не сопоставлено, уйдёт в <code>meta</code>.</p>
+          <div class="table-wrap"><table class="t"><thead><tr><th>Сущность</th><th>Колонка</th></tr></thead><tbody>${rows}</tbody></table></div>
+          <div class="modal-foot"><button class="btn primary" id="fm-save">Сохранить сопоставление</button></div>`, {
+          wide: true,
+          onMount: (el, close) => {
+            $('#fm-save', el).onclick = () => {
+              const map = {};
+              $$('select[data-field]', el).forEach((s) => {
+                if (s.value) map[s.dataset.field] = s.value;
+              });
+              const inp = $(`input[name="leads_field_map"]`, box);
+              if (inp) inp.value = JSON.stringify(map);
+              d.leads = d.leads || {};
+              d.leads.field_map = map;
+              const cnt = $('#leads-map-count', box);
+              if (cnt) cnt.textContent = `${Object.keys(map).length} полей`;
+              toast('Сопоставление полей обновлено — нажмите «Сохранить и загрузить»');
+              close();
+            };
+            $$('select[data-field]', el).forEach((s) => { if (prev[s.dataset.field]) s.value = prev[s.dataset.field]; });
+          },
+        });
+      } catch (e) { fail(e); }
     };
     const row = (role, title, hint) => {
       const x = d[role];
@@ -1024,11 +1088,17 @@
         <div class="sheet-title"><b>${title}</b><div class="faint" style="font-size:12px">${hint}</div></div>
         <div class="stack" style="gap:6px">
           <textarea class="inp sheet-urls" name="${role}_url" rows="${Math.max(1, (x ? x.url.split('\n').length : 1))}" placeholder="https://docs.google.com/spreadsheets/d/… (несколько листов или таблиц — по одной ссылке в строке)">${esc(x ? x.url : '')}</textarea>
+          <input type="hidden" name="${role}_field_map" value="${esc(JSON.stringify(x && x.field_map ? x.field_map : {}))}">
           <div class="row" style="gap:14px">
             <label class="checkline" style="font-size:12.5px"><input type="checkbox" name="${role}_all" ${x && x.all_sheets ? 'checked' : ''}>все листы таблицы</label>
             <label class="checkline" style="font-size:12.5px">курс валюты ×<input class="inp" name="${role}_rate" value="${esc(x ? x.rate : '')}" placeholder="1" style="width:80px;padding:4px 8px" inputmode="decimal"></label>
             ${role === 'spend' ? `<label class="checkline" style="font-size:12.5px">+ НДС<input class="inp" name="${role}_vat" value="${esc(x ? x.vat : '')}" placeholder="0" style="width:56px;padding:4px 8px" inputmode="decimal">%</label>` : ''}
           </div>
+          ${role === 'leads' ? `<div class="row" style="gap:10px;align-items:center">
+            <button type="button" class="btn sm" id="leads-map-btn">Конструктор полей</button>
+            <button type="button" class="btn sm" id="leads-test-btn">Тестовая отправка</button>
+            <span class="faint" id="leads-map-count">${mapCount(x)} полей</span>
+          </div>` : ''}
         </div>
         <label class="f" style="min-width:170px">Канал, если не указан<select class="inp" name="${role}_platform">${adPl.map((o) => opt(o.id, o.label, x ? x.default_platform : 'other')).join('')}</select></label>
         <div class="sheet-status">${st(x)}</div>
@@ -1040,7 +1110,40 @@
       ${row('leads', 'Таблица лидов', 'одна строка = один лид, или колонка «Лиды» с количеством')}
       ${row('spend', 'Таблица расходов', 'колонки «Дата» и «Расход» по дням')}
       ${KF_GUIDES.html('gsheet', { compact: true })}
-    </form>`;
+    </form>
+    <div class="card mt"><div class="card-head"><h3>Журнал отправок в Sales Portal</h3><button type="button" class="btn sm" id="lead-log-refresh">Обновить</button></div>
+      <div id="lead-log"><div class="empty">Загружаем…</div></div></div>`;
+    if ($('#leads-map-btn', box)) $('#leads-map-btn', box).onclick = leadMapModal;
+    const loadLeadLog = async () => {
+      const host = $('#lead-log', box);
+      if (!host) return;
+      host.innerHTML = '<div class="faint">Загружаем журнал…</div>';
+      try {
+        const list = await get(`/projects/${p.id}/sheets/lead-push-log?limit=30`);
+        if (!list.length) { host.innerHTML = '<div class="empty">Отправок пока нет</div>'; return; }
+        host.innerHTML = `<div class="table-wrap"><table class="t"><thead><tr><th>Когда</th><th>Статус</th><th>Лид</th><th>HTTP</th><th>Источник</th><th>Сообщение</th></tr></thead><tbody>
+          ${list.map((x) => `<tr>
+            <td class="nowrap faint">${F.dateTime(x.created_at)}</td>
+            <td><span class="chip ${x.status === 'error' ? 'bad' : x.status === 'created' ? 'good' : 'accent'}">${esc(x.status)}</span></td>
+            <td class="strong">${esc((x.payload && (x.payload.contact || x.payload.email || x.payload.phone || x.external_id)) || x.external_id)}</td>
+            <td class="r">${x.http_status || '—'}</td>
+            <td>${esc((x.payload && x.payload.source) || '')}</td>
+            <td class="faint">${esc(x.error || (x.response && (x.response.message || x.response.error || '')) || '')}</td>
+          </tr>`).join('')}
+        </tbody></table></div>`;
+      } catch (e) { host.innerHTML = `<div class="empty">${esc(e.message)}</div>`; }
+    };
+    if ($('#leads-test-btn', box)) $('#leads-test-btn', box).onclick = async () => {
+      const btn = $('#leads-test-btn', box);
+      btn.disabled = true;
+      btn.textContent = 'Отправляю…';
+      try {
+        const r = await post(`/projects/${p.id}/sheets/test-lead-push`, { role: 'leads' });
+        toast(`Тестовая отправка: ${r.result && r.result.status === 201 ? 'создан' : 'обновлён'} лид`);
+        await loadLeadLog();
+      } catch (e) { fail(e); } finally { btn.disabled = false; btn.textContent = 'Тестовая отправка'; }
+    };
+    if ($('#lead-log-refresh', box)) $('#lead-log-refresh', box).onclick = loadLeadLog;
     $('#sheets-form', box).onsubmit = async (e) => {
       e.preventDefault();
       const v = formData(e.target);
@@ -1048,7 +1151,7 @@
       btn.disabled = true; btn.textContent = 'Загружаю…';
       try {
         const body = {};
-        ['leads', 'spend'].forEach((role) => { body[role] = { url: v[`${role}_url`], default_platform: v[`${role}_platform`], rate: v[`${role}_rate`], vat: v[`${role}_vat`], all_sheets: v[`${role}_all`] }; });
+        ['leads', 'spend'].forEach((role) => { body[role] = { url: v[`${role}_url`], default_platform: v[`${role}_platform`], rate: v[`${role}_rate`], vat: v[`${role}_vat`], all_sheets: v[`${role}_all`], field_map: v[`${role}_field_map`] }; });
         const r = await put(`/projects/${p.id}/sheets`, body);
         const msgs = Object.entries(r.results).map(([role, x]) => {
           const name = role === 'leads' ? 'Лиды' : 'Расходы';
@@ -1058,6 +1161,7 @@
           return `${name}: ${m.sheets > 1 ? `листов ${m.sheets}, ` : ""}${m.used ?? x.rows} записей${m.junk ? `, спам/дубли ${m.junk}` : ''}${m.badDate ? `, без даты ${m.badDate}` : ''}`;
         }).filter(Boolean);
         toast(msgs.join(' · ') || 'Сохранено', Object.values(r.results).some((x) => x.ok === false));
+        await loadLeadLog();
         onSaved();
       } catch (err) { fail(err); btn.disabled = false; btn.textContent = 'Сохранить и загрузить'; }
     };
@@ -1066,8 +1170,10 @@
       const ids = ['leads', 'spend'].map((r) => d[r] && d[r].id).filter(Boolean);
       for (const id of ids) await post(`/projects/${p.id}/integrations/${id}/sync`).catch(fail);
       toast('Таблицы перечитаны');
+      await loadLeadLog();
       onSaved();
     };
+    if ($('#lead-log', box)) loadLeadLog();
   }
 
   // ---------- channels / integrations ----------

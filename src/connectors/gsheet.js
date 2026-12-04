@@ -13,6 +13,7 @@
 //   статус     — строки «спам», «дубль», «тест», «нецелевой» не считаются лидами
 // Таблица перечитывается целиком при каждом обновлении (строки, удалённые из
 // таблицы, исчезают и из портала).
+const crypto = require('crypto');
 const { request } = require('../http');
 
 const fields = [];
@@ -123,6 +124,17 @@ const ALIASES = {
   clicks: ['клики', 'clicks', 'link clicks', 'клики по ссылке', 'переходы'],
   revenue: ['выручка', 'доход', 'revenue', 'сумма сделки', 'сумма продажи', 'сумма'],
   status: ['статус', 'status', 'качество', 'квалификация', 'стадия'],
+  company: ['company', 'компания', 'клиент', 'бренд', 'юрлицо', 'организация', 'brand'],
+  contact: ['contact', 'контакт', 'имя', 'фио', 'fullname', 'full_name', 'name'],
+  email: ['email', 'e-mail', 'почта', 'mail', 'электронная почта'],
+  phone: ['phone', 'телефон', 'mobile', 'tel', 'whatsapp', 'тел'],
+  stage: ['stage', 'стадия', 'этап', 'lead_stage', 'status_stage'],
+  nextAction: ['nextaction', 'next_action', 'следующее действие', 'следующий шаг', 'звонок', 'комментарий'],
+  nextActionAt: ['nextactionat', 'next_action_at', 'next action at', 'дата следующего действия', 'follow_up_date', 'дата звонка'],
+  externalId: ['externalid', 'external_id', 'id', 'lead_id', 'leadid'],
+  value: ['value', 'сумма', 'сделка', 'amount', 'amount_value'],
+  product: ['product', 'продукт', 'товар'],
+  query: ['query', 'запрос', 'search_query'],
 };
 const norm = (h) => String(h || '').toLowerCase().replace(/ё/g, 'е').replace(/[,()₽*:]/g, ' ').replace(/\s+/g, ' ').trim();
 
@@ -143,6 +155,58 @@ function mapHeader(head) {
   pass((x, a) => loose(x) && (x.startsWith(a + ' ') || x.startsWith(a)));
   pass((x, a) => loose(x) && a.length >= 4 && x.includes(a));
   return col;
+}
+
+function parseFieldMap(raw) {
+  if (!raw) return {};
+  if (typeof raw === 'object') return raw;
+  try { return JSON.parse(String(raw)); } catch (e) { return {}; }
+}
+
+function hashLeadId(seed) {
+  return `perf-${crypto.createHash('sha1').update(String(seed)).digest('hex').slice(0, 20)}`;
+}
+
+function toLeadPayload(row, col, head, platform, fallback, settings, rowNo) {
+  const get = (f) => (col[f] !== undefined ? row[col[f]] : '');
+  const used = new Set(Object.values(col).filter((i) => i !== undefined));
+  const platformLabel = (platform || fallback || 'other');
+  const slug = (v) => String(v || '').toLowerCase().trim().replace(/[^a-z0-9а-яё]+/gi, '_').replace(/^_+|_+$/g, '');
+  const sourceText = String(get('channel') || get('source') || platformLabel || '').trim();
+  const platformText = String(get('platform') || sourceText || platformLabel || fallback || '').trim();
+  const utm = {};
+  ['source', 'medium', 'campaign', 'content', 'term'].forEach((k) => {
+    const v = get(`utm_${k}`) || get(`utm${k}`);
+    if (String(v || '').trim()) utm[k] = String(v).trim();
+  });
+  const meta = {};
+  head.forEach((h, i) => {
+    if (used.has(i)) return;
+    const v = row[i];
+    const key = String(h || '').trim();
+    if (String(v || '').trim()) meta[key || `col_${i + 1}`] = String(v).trim();
+  });
+  const timestamp = String(get('date') || '').trim();
+  if (timestamp) meta.timestamp = timestamp;
+  ['ad_id', 'campaign_id', 'adset_id', 'form_id'].forEach((k) => {
+    const v = get(k);
+    if (String(v || '').trim()) meta[k] = String(v).trim();
+  });
+  return {
+    externalId: String(get('externalId') || hashLeadId(`${settings._sheetKey || ''}|${rowNo}`)),
+    company: String(get('company') || '').trim() || undefined,
+    contact: String(get('contact') || '').trim() || undefined,
+    email: String(get('email') || '').trim() || undefined,
+    phone: String(get('phone') || '').trim() || undefined,
+    source: sourceText || undefined,
+    platform: slug(platformText) || slug(sourceText) || slug(platformLabel) || 'other',
+    stage: String(get('stage') || 'new').trim() || 'new',
+    value: String(get('value') || '').trim() ? parseNumber(get('value')) : undefined,
+    nextAction: String(get('nextAction') || '').trim() || undefined,
+    nextActionAt: parseDate(get('nextActionAt')) || undefined,
+    ...(Object.keys(utm).length ? { utm } : {}),
+    ...(Object.keys(meta).length ? { meta } : {}),
+  };
 }
 
 // ---------- канал → площадка портала ----------
@@ -178,19 +242,31 @@ function toRows(text, settings = {}) {
   const fallback = settings.default_platform || 'other';
   const table = parseCsvTable(text);
   if (!table.length) throw new Error('Таблица пустая');
+  const fieldMap = parseFieldMap(settings.field_map);
   // заголовок — первая из первых 10 строк, где нашлась колонка с датой
   let headIdx = -1;
   let col = null;
   for (let i = 0; i < Math.min(10, table.length); i++) {
     const c = mapHeader(table[i]);
     if (c.date !== undefined) { headIdx = i; col = c; break; }
+    if (fieldMap.date) {
+      const idx = table[i].findIndex((h) => norm(h) === norm(fieldMap.date));
+      if (idx >= 0) { headIdx = i; col = { ...c, date: idx }; break; }
+    }
   }
   if (headIdx < 0) throw new Error('Не нашёл колонку с датой. Назовите её «Дата» в первой строке листа');
   if (role === 'spend' && col.spend === undefined) throw new Error('В таблице расходов нет колонки «Расход» (или «Затраты»)');
+  const head = table[headIdx].map((h) => String(h || '').trim());
+  Object.entries(fieldMap).forEach(([field, header]) => {
+    const idx = head.findIndex((h) => norm(h) === norm(header));
+    if (idx >= 0) col[field] = idx;
+  });
 
   const merged = new Map();
-  const stat = { read: 0, used: 0, badDate: 0, junk: 0, unknownChannels: new Set() };
+  const leadRows = [];
+  const stat = { read: 0, used: 0, badDate: 0, junk: 0, unknownChannels: new Set(), leadRows: 0 };
   for (const r of table.slice(headIdx + 1)) {
+    const rowNo = stat.read + 2;
     stat.read++;
     const date = parseDate(r[col.date]);
     if (!date) { stat.badDate++; continue; }
@@ -222,10 +298,15 @@ function toRows(text, settings = {}) {
     const prev = merged.get(k);
     if (prev) ['impressions', 'clicks', 'spend', 'leads', 'revenue'].forEach((f) => { prev[f] += row[f]; });
     else merged.set(k, row);
+    if (role === 'leads') {
+      leadRows.push(toLeadPayload(r, col, head, platform, fallback, settings, rowNo));
+      stat.leadRows++;
+    }
     stat.used++;
   }
   const rows = [...merged.values()].map((x) => ({ ...x, campaign_id: `${x.platform}|${x.campaign_id}` }));
-  rows.meta = { ...stat, unknownChannels: [...stat.unknownChannels].slice(0, 10), columns: Object.keys(col) };
+  rows.meta = { ...stat, unknownChannels: [...stat.unknownChannels].slice(0, 10), columns: Object.keys(col), headers: head };
+  if (role === 'leads') rows.leads = leadRows;
   return rows;
 }
 
@@ -251,14 +332,17 @@ async function fetchStats(cred, settings) {
   if (String(settings.all_sheets) === 'true') urls = (await Promise.all(urls.map(sheetGids))).flat();
   urls = [...new Set(urls.map(csvUrl))];
   const all = [];
-  const meta = { read: 0, used: 0, badDate: 0, junk: 0, unknownChannels: [], columns: [], sheets: 0, errors: [] };
+  const leads = [];
+  const meta = { read: 0, used: 0, badDate: 0, junk: 0, leadRows: 0, unknownChannels: [], columns: [], headers: [], sheets: 0, errors: [] };
   for (const u of urls) {
     try {
-      const rows = toRows(await download(u), settings);
+      const rows = toRows(await download(u), { ...settings, _sheetKey: u });
       all.push(...rows);
-      ['read', 'used', 'badDate', 'junk'].forEach((k) => { meta[k] += rows.meta[k]; });
+      if (rows.leads && rows.leads.length) leads.push(...rows.leads);
+      ['read', 'used', 'badDate', 'junk', 'leadRows'].forEach((k) => { meta[k] += rows.meta[k] || 0; });
       meta.unknownChannels = [...new Set([...meta.unknownChannels, ...rows.meta.unknownChannels])].slice(0, 10);
       meta.columns = [...new Set([...meta.columns, ...rows.meta.columns])];
+      meta.headers = [...new Set([...(meta.headers || []), ...(rows.meta.headers || [])])];
       meta.sheets++;
     } catch (err) {
       // с несколькими листами пустой/служебный лист не валит всю загрузку
@@ -277,7 +361,28 @@ async function fetchStats(cred, settings) {
   }
   const out = [...merged.values()];
   out.meta = meta;
+  if (leads.length) out.leads = leads;
   return out;
+}
+
+async function preview(settings) {
+  let urls = urlList(settings.url);
+  if (!urls.length) throw new Error('Не указана ссылка на таблицу');
+  if (String(settings.all_sheets) === 'true') urls = (await Promise.all(urls.map(sheetGids))).flat();
+  urls = [...new Set(urls.map(csvUrl))];
+  const headers = [];
+  const errors = [];
+  for (const u of urls) {
+    try {
+      const table = parseCsvTable(await download(u));
+      const head = (table[0] || []).map((h) => String(h || '').trim()).filter(Boolean);
+      head.forEach((h) => { if (!headers.includes(h)) headers.push(h); });
+    } catch (err) {
+      errors.push(err.message);
+    }
+  }
+  if (!headers.length && errors.length) throw new Error(errors[0]);
+  return { headers, errors };
 }
 
 async function test(cred, settings) {
@@ -296,5 +401,5 @@ async function test(cred, settings) {
 
 module.exports = {
   platform: 'gsheet', fields, settingsFields, fetchStats, test,
-  noCreds: true, replace: true, csvUrl, urlList, toRows, channelToPlatform, parseDate,
+  noCreds: true, replace: true, csvUrl, urlList, toRows, channelToPlatform, parseDate, preview,
 };

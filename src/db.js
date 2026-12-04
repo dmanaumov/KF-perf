@@ -189,6 +189,19 @@ CREATE TABLE IF NOT EXISTS spend_factors (
   factor NUMERIC NOT NULL,
   PRIMARY KEY (project_id, date_from)
 );
+CREATE TABLE IF NOT EXISTS lead_push_log (
+  id SERIAL PRIMARY KEY,
+  project_id INT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  external_id TEXT NOT NULL,
+  sheet_key TEXT,
+  status TEXT NOT NULL,
+  http_status INT NOT NULL DEFAULT 0,
+  payload JSONB NOT NULL DEFAULT '{}',
+  response JSONB,
+  error TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS lead_push_log_project_created ON lead_push_log (project_id, created_at DESC);
 -- Статистика с расходом «по деньгам клиента». spend_platform — как в отчёте площадки.
 CREATE OR REPLACE VIEW stats_adj AS
   SELECT s.integration_id, s.project_id, s.platform, s.date, s.campaign_id, s.campaign_name, s.ad_name,

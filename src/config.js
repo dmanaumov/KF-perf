@@ -36,6 +36,10 @@ module.exports = {
   schedulerEnabled: bool(process.env.SCHEDULER_ENABLED, true),
   automationApiKey: process.env.AUTOMATION_API_KEY || '',
 
+  // Sales portal ingest (outbound from perf → sales.kontentferma.com)
+  salesPortalUrl: (process.env.SALES_PORTAL_URL || '').replace(/\/+$/, ''),
+  salesPortalApiKey: process.env.SALES_PORTAL_API_KEY || '',
+
   seedDemo: bool(process.env.SEED_DEMO, false),
   requestTimeoutMs: int(process.env.REQUEST_TIMEOUT_MS, 60000),
 };
