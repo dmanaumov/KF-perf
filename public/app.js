@@ -76,6 +76,28 @@
   const monthEnd = (d) => { const [y, m] = d.split('-').map(Number); return `${d.slice(0, 8)}${String(new Date(Date.UTC(y, m, 0)).getUTCDate()).padStart(2, '0')}`; };
   const inkOn = (hex) => { const n = parseInt(hex.slice(1), 16); const l = (0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) / 255; return l > 0.62 ? '#1d1d1d' : '#fff'; };
   const pctClass = (p, lo = 85, hi = 110) => (p === null || p === undefined ? '' : p > hi ? 'bad' : p < lo ? 'warn' : '');
+  function attachTip(el, text) {
+    let tip;
+    const show = () => {
+      if (tip) return;
+      tip = document.createElement('div');
+      tip.className = 'float-tip';
+      tip.textContent = text;
+      document.body.appendChild(tip);
+      const r = el.getBoundingClientRect();
+      const tw = tip.offsetWidth || 280;
+      const th = tip.offsetHeight || 40;
+      const left = Math.min(Math.max(r.left + r.width / 2 - tw / 2, 10), window.innerWidth - tw - 10);
+      const top = Math.max(r.bottom + 10, 10);
+      tip.style.left = `${left}px`;
+      tip.style.top = `${top}px`;
+    };
+    const hide = () => { if (tip) { tip.remove(); tip = null; } };
+    el.addEventListener('mouseenter', show);
+    el.addEventListener('mouseleave', hide);
+    el.addEventListener('focus', show);
+    el.addEventListener('blur', hide);
+  }
 
   const ICONS = {
     home: '<path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>',
@@ -357,7 +379,7 @@
     main.innerHTML = `
       <div class="crumbs"><a href="#/">Обзор</a> / ${esc(p.client_name || 'Проект')}</div>
       <div class="page-head">
-        <div><h1>${esc(p.name)}</h1><div class="sub row" style="gap:6px">${svcChips(p.services)}<select id="pcur" class="cur-pick" title="Валюта отображения">${currencyOpts(cur)}</select>${p.site_url ? `<a class="faint" href="${esc(p.site_url)}" target="_blank" rel="noopener">${esc(p.site_url.replace(/^https?:\/\//, ''))}</a>` : ''}${p.manager ? `<span class="faint">· ${esc(p.manager.name)}</span>` : ''}</div></div>
+        <div><h1>${esc(p.name)}</h1><div class="sub row" style="gap:6px">${svcChips(p.services)}<div class="row" style="gap:6px;align-items:center"><select id="pcur" class="cur-pick" title="Валюта отображения">${currencyOpts(cur)}</select><span class="info-badge" id="curinfo" tabindex="0" title="О конвертации">i</span></div>${p.site_url ? `<a class="faint" href="${esc(p.site_url)}" target="_blank" rel="noopener">${esc(p.site_url.replace(/^https?:\/\//, ''))}</a>` : ''}${p.manager ? `<span class="faint">· ${esc(p.manager.name)}</span>` : ''}</div></div>
         <div class="row"><button class="btn primary" id="ptask">＋ Задача</button><button class="btn" id="ppdf" title="Отчёт об эффективности лидогенерации за выбранный на «Сводке» период и компанию">⬇ PDF-отчёт</button><button class="btn" id="clink">Кабинет клиента</button><button class="btn" id="pset">Настройки</button></div>
       </div>
       <div class="tabs" id="ptabs">${tabs.map(([k, l]) => `<button data-t="${k}" class="${k === tab ? 'active' : ''}">${l}</button>`).join('')}</div>
@@ -379,6 +401,7 @@
       projectCurView[id] = normCur(e.target.value);
       route();
     };
+    attachTip($('#curinfo'), 'Выбор валюты меняет только отображение. Пересчёт в ₽ использует курс из настроек таблицы расходов; оценка в рублях носит ориентировочный характер, не опирается на исторический валютный ряд и грубо учитывает налоги.');
     // Задача прямо из шапки проекта (на любой вкладке). После создания вкладка «Задачи»
     // перерисовывается, на остальных — просто тост, чтобы не сбрасывать то, что смотрят.
     $('#ptask').onclick = () => taskModal({ project_id: p.id }, () => {
@@ -482,6 +505,9 @@
     body.innerHTML = `
       <div class="row between" style="margin-bottom:16px"><div class="row" style="gap:8px">${periodSeg()}${shareBtn('share-sum', 'сводку с этим периодом и компанией')}</div><span class="faint">${F.date(s.from)} — ${F.date(s.to)} · сравнение с ${F.date(s.prevFrom)} — ${F.date(s.prevTo)}</span></div>
       ${adSeg(s, p)}
+      <div class="card" style="padding:10px 14px;margin-bottom:14px;background:var(--surface-2);border-style:dashed"><div class="faint" style="font-size:12.5px;line-height:1.45">
+        Оценка в рублях носит ориентировочный характер: мы не используем исторический валютный ряд, а пересчитываем по текущему курсу из настроек таблицы расходов и грубо учитываем налоги.
+      </div></div>
       <div class="grid g-4">
         <div class="card kpi"><div class="label">Расход${s.spendSource === 'payments' ? ' <span class="chip good svc" title="Посчитан от платежей заказчика (вкладка «План и платежи»), разложен по дням пропорционально тратам площадок">по платежам</span>' : ''}</div><div class="value">${F.money(t.spend)}</div><div class="foot">${F.delta(t.spend, pv.spend, 'none')} <span>${s.spendSource === 'payments' ? `площадки ${F.money(t.spend_platform)}` : `было ${F.money(pv.spend)}`}</span></div></div>
         <div class="card kpi"><div class="label">${sales ? 'Конверсии' : 'Лиды'}</div><div class="value">${F.int(t.leads)}</div><div class="foot">${F.delta(t.leads, pv.leads)} <span>CR ${F.pct(t.cr, 1)}</span></div></div>
