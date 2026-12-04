@@ -35,14 +35,13 @@ function fxFromSettings(settings) {
 }
 
 async function projectCurrencyScale(projectId, targetCur) {
-  const project = await db.one('SELECT currency FROM projects WHERE id=$1', [projectId]);
-  const base = normCur(project && project.currency);
+  const base = 'RUB';
   const target = normCur(targetCur || base);
   if (target === base) return { base, target, scale: 1 };
   const ints = await db.all("SELECT platform, settings FROM integrations WHERE project_id=$1 AND enabled", [projectId]);
   const fx = ints.map((i) => fxFromSettings(i.settings)).find((x) => x && x > 0) || 1;
-  if (base === 'RUB' && target === 'USD') return { base, target, scale: 1 / fx };
-  if (base === 'USD' && target === 'RUB') return { base, target, scale: fx };
+  if (target === 'USD') return { base, target, scale: 1 / fx };
+  if (target === 'RUB') return { base, target, scale: 1 };
   return { base, target, scale: 1 };
 }
 
