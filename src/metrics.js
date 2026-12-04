@@ -25,6 +25,68 @@ const SUMS = `COALESCE(sum(impressions),0)::float AS impressions, COALESCE(sum(c
 const adCond = (ad, i) => (ad ? ` AND ad_name = $${i}` : '');
 const adArg = (ad) => (ad ? [ad] : []);
 
+const normCur = (c) => (String(c || '').toUpperCase() === 'USD' ? 'USD' : 'RUB');
+
+function fxFromSettings(settings) {
+  const rate = parseFloat(String((settings || {}).rate || '').replace(',', '.'));
+  const vat = parseFloat(String((settings || {}).vat || '').replace(',', '.'));
+  if (!(rate > 0)) return null;
+  return rate * (1 + (vat > 0 ? vat : 0) / 100);
+}
+
+async function projectCurrencyScale(projectId, targetCur) {
+  const project = await db.one('SELECT currency FROM projects WHERE id=$1', [projectId]);
+  const base = normCur(project && project.currency);
+  const target = normCur(targetCur || base);
+  if (target === base) return { base, target, scale: 1 };
+  const ints = await db.all("SELECT platform, settings FROM integrations WHERE project_id=$1 AND enabled", [projectId]);
+  const fx = ints.map((i) => fxFromSettings(i.settings)).find((x) => x && x > 0) || 1;
+  if (base === 'RUB' && target === 'USD') return { base, target, scale: 1 / fx };
+  if (base === 'USD' && target === 'RUB') return { base, target, scale: fx };
+  return { base, target, scale: 1 };
+}
+
+function scaleRow(row, k) {
+  if (!k || k === 1 || !row) return row;
+  return derive({ ...row, spend: row.spend * k, revenue: row.revenue * k, spend_platform: row.spend_platform * k });
+}
+
+function scaleSummary(s, k) {
+  if (!k || k === 1 || !s) return s;
+  return {
+    ...s,
+    totals: scaleRow(s.totals, k),
+    prev: scaleRow(s.prev, k),
+    daily: (s.daily || []).map((d) => ({ ...d, spend: d.spend * k, revenue: d.revenue * k, spend_platform: d.spend_platform * k })),
+    byAd: (s.byAd || []).map((r) => scaleRow(r, k)),
+    byPlatform: (s.byPlatform || []).map((r) => ({ ...scaleRow(r, k), label: r.label })),
+    byCampaign: (s.byCampaign || []).map((r) => scaleRow(r, k)),
+  };
+}
+
+function scalePacing(p, k) {
+  if (!k || k === 1 || !p) return p;
+  const scalePlan = (plan) => (plan ? {
+    ...plan,
+    budget: plan.budget != null ? plan.budget * k : plan.budget,
+    cpl_target: plan.cpl_target != null ? plan.cpl_target * k : plan.cpl_target,
+    revenue: plan.revenue != null ? plan.revenue * k : plan.revenue,
+  } : plan);
+  return {
+    ...p,
+    plan: scalePlan(p.plan),
+    fact: scaleRow(p.fact, k),
+    forecastSpend: p.forecastSpend != null ? p.forecastSpend * k : p.forecastSpend,
+    expectedSpend: p.expectedSpend != null ? p.expectedSpend * k : p.expectedSpend,
+    platforms: (p.platforms || []).map((x) => ({
+      ...x,
+      budget: x.budget != null ? x.budget * k : x.budget,
+      spend: x.spend != null ? x.spend * k : x.spend,
+      spendPct: x.spendPct,
+    })),
+  };
+}
+
 async function totals(projectId, from, to, ad) {
   return derive(await db.one(`SELECT ${SUMS} FROM stats_adj WHERE project_id=$1 AND date BETWEEN $2 AND $3 AND platform = ANY($4)${adCond(ad, 5)}`, [projectId, from, to, AD_PLATFORMS, ...adArg(ad)]));
 }
@@ -45,12 +107,13 @@ async function adNames(projectId) {
   return names.sort(new Intl.Collator('ru', { numeric: true, sensitivity: 'base' }).compare);
 }
 
-async function projectSummary(projectId, from, to, { campaigns = true, ad = '' } = {}) {
+async function projectSummary(projectId, from, to, { campaigns = true, ad = '', currency } = {}) {
   const len = diffDays(from, to) + 1;
   const prevTo = addDays(from, -1);
   const prevFrom = addDays(prevTo, -(len - 1));
   const A = adCond(ad, 5);
   const args = [projectId, from, to, AD_PLATFORMS, ...adArg(ad)];
+  const { scale } = await projectCurrencyScale(projectId, currency);
   const [cur, prev, daily, byPlatform, byCampaign, analytics, ads, adList, fac] = await Promise.all([
     totals(projectId, from, to, ad),
     totals(projectId, prevFrom, prevTo, ad),
@@ -85,11 +148,13 @@ async function projectSummary(projectId, from, to, { campaigns = true, ad = '' }
     traffic: analytics.filter((a) => a.campaign_id.startsWith('src:')).map((a) => ({ source: a.campaign_id.slice(4), name: a.name, visits: a.visits, leads: a.leads })),
     aiTraffic: analytics.filter((a) => a.campaign_id.startsWith('ai:')).map((a) => ({ name: a.name, visits: a.visits, leads: a.leads })),
   };
+  return scaleSummary(out, scale);
 }
 
 // Сравнение гипотез: несколько строк «Кампании» (platform + campaign_id) за период —
 // итоги каждой и ряды по дням. items: [{ platform, campaign_id }]
-async function compareItems(projectId, from, to, items) {
+async function compareItems(projectId, from, to, items, { currency } = {}) {
+  const { scale } = await projectCurrencyScale(projectId, currency);
   const out = [];
   for (const it of items) {
     const args = [projectId, from, to, it.platform, it.campaign_id];
@@ -117,20 +182,20 @@ async function compareItems(projectId, from, to, items) {
     out.push({
       key: `${it.platform}::${it.campaign_id}`,
       start: st && st.start ? st.start : null,
-      life,
+      life: scale ? life.map((x) => ({ ...x, spend: x.spend * scale, revenue: x.revenue * scale, spend_platform: x.spend_platform * scale })) : life,
       platform: it.platform,
       campaign_id: it.campaign_id,
       name: tot.campaign_name || it.campaign_id || '—',
       ad_name: tot.ad_name || null,
-      totals: derive(tot),
-      daily: series,
+      totals: scaleRow(tot, scale),
+      daily: scale ? series.map((x) => ({ ...x, spend: x.spend * scale, revenue: x.revenue * scale, spend_platform: x.spend_platform * scale })) : series,
     });
   }
   return { from, to, items: out };
 }
 
 // План/факт текущего месяца + пейсинг (прогноз расхода на конец месяца по темпу)
-async function pacing(projectId, day = today()) {
+async function pacing(projectId, day = today(), { currency } = {}) {
   const ms = monthStart(day);
   const me = monthEnd(day);
   const plan = await db.one("SELECT * FROM plans WHERE project_id=$1 AND month=$2 AND platform=''", [projectId, ms]);
@@ -142,7 +207,7 @@ async function pacing(projectId, day = today()) {
   const forecastSpend = fact.spend / elapsed * total;
   const forecastLeads = fact.leads / elapsed * total;
   const budget = plan && plan.budget;
-  return {
+  const out = {
     month: ms, monthEnd: me, elapsed, total,
     plan: plan || null,
     fact,
@@ -156,6 +221,8 @@ async function pacing(projectId, day = today()) {
       return { ...pp, label: (BY_ID[pp.platform] || {}).label || pp.platform, spend: f.spend, leads: f.leads, spendPct: pp.budget ? f.spend / pp.budget * 100 : null };
     }),
   };
+  const { scale } = await projectCurrencyScale(projectId, currency);
+  return scalePacing(out, scale);
 }
 
 async function seoSummary(projectId) {
@@ -238,8 +305,8 @@ async function geoSummary(projectId) {
 // Алерты — вычисляются на лету, без хранения
 const SYM = { RUB: '₽', USD: '$', EUR: '€', KZT: '₸' };
 
-async function alerts(project, pace) {
-  const sym = SYM[project.currency] || '₽';
+async function alerts(project, pace, currency) {
+  const sym = SYM[normCur(currency || project.currency)] || '₽';
   const out = [];
   const add = (level, area, text) => out.push({ level, area, text, project_id: project.id, project: project.name });
   const p = pace || (await pacing(project.id));

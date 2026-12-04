@@ -3,6 +3,7 @@
   const { F, esc, Charts } = window.KF;
   const $ = (s) => document.querySelector(s);
   const token = location.pathname.split('/')[2];
+  const curParam = new URLSearchParams(location.search).get('cur');
   const app = $('#app');
   const STATUS = { backlog: 'В планах', todo: 'В планах', in_progress: 'В работе', review: 'На проверке', done: 'Сделано' };
   const AREA = { ads: 'Реклама', seo: 'SEO', geo: 'GEO / AI', analytics: 'Аналитика', creative: 'Креативы', other: 'Прочее' };
@@ -20,7 +21,9 @@
 
   async function load() {
     const [from, to] = range();
-    const res = await fetch(`/api/client/${encodeURIComponent(token)}?from=${from}&to=${to}`);
+    const qs = [`from=${from}`, `to=${to}`];
+    if (String(curParam || '').toUpperCase() === 'USD') qs.push('cur=USD');
+    const res = await fetch(`/api/client/${encodeURIComponent(token)}?${qs.join('&')}`);
     const d = await res.json().catch(() => null);
     if (!res.ok) {
       app.innerHTML = `<div class="login"><div class="login-card"><div class="brand-mark">КФ</div><h1>Ссылка недействительна</h1><p>Попросите менеджера прислать актуальную ссылку на отчёт.</p></div></div>`;
@@ -30,7 +33,7 @@
   }
 
   function render(d) {
-    F.setCur(d.project.currency);
+    F.setCur(String(curParam || d.project.currency || '').toUpperCase() === 'USD' ? 'USD' : 'RUB');
     const s = d.summary;
     const t = s.totals;
     const pv = s.prev;

@@ -21,7 +21,7 @@ r.get('/:token/report.pdf', wrap(async (req, res) => {
   const to = isDate(req.query.to) ? req.query.to : today();
   const from = isDate(req.query.from) ? req.query.from : monthStart(to);
   if (from > to) return res.status(400).json({ error: 'bad_request', message: 'Неверный период' });
-  await require('../report').send(res, req.project, { from, to, ad: String(req.query.ad || '').slice(0, 300) });
+  await require('../report').send(res, req.project, { from, to, ad: String(req.query.ad || '').slice(0, 300), currency: String(req.query.cur || '').slice(0, 10) });
 }));
 
 r.get('/:token', wrap(async (req, res) => {
@@ -29,8 +29,8 @@ r.get('/:token', wrap(async (req, res) => {
   const to = isDate(req.query.to) ? req.query.to : today();
   const from = isDate(req.query.from) ? req.query.from : monthStart(to);
   const [summary, pace, tasks, changelog, integ, manager] = await Promise.all([
-    metrics.projectSummary(p.id, from, to),
-    metrics.pacing(p.id),
+    metrics.projectSummary(p.id, from, to, { currency: String(req.query.cur || '').slice(0, 10) }),
+    metrics.pacing(p.id, undefined, { currency: String(req.query.cur || '').slice(0, 10) }),
     db.all(`SELECT id, title, area, platform, type, status, due_date, result, done_at FROM tasks WHERE project_id=$1 AND client_visible
             AND (status<>'done' OR done_at > now() - interval '45 days') ORDER BY (status='done'), due_date NULLS LAST`, [p.id]),
     db.all('SELECT date, area, platform, text FROM changelog WHERE project_id=$1 AND client_visible ORDER BY date DESC, id DESC LIMIT 60', [p.id]),

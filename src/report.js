@@ -59,9 +59,11 @@ async function vatNote(projectId) {
   return v.length ? `Затраты указаны с НДС ${[...new Set(v)].join(' / ')}%.` : '';
 }
 
-async function build(project, { from, to, ad = '' }) {
-  const cur = project.currency || 'RUB';
-  const s = await metrics.projectSummary(project.id, from, to, { ad });
+async function build(project, { from, to, ad = '', currency }) {
+  const cur = String(currency || '').toUpperCase() === 'USD'
+    ? 'USD'
+    : (String(project.currency || '').toUpperCase() === 'USD' ? 'USD' : 'RUB');
+  const s = await metrics.projectSummary(project.id, from, to, { ad, currency: cur });
   const note = await vatNote(project.id);
   const t = s.totals;
   const pv = s.prev;
@@ -249,8 +251,8 @@ function fileName(project, from, to, ad) {
 }
 
 // Отдаёт PDF в ответ express
-async function send(res, project, { from, to, ad }) {
-  const doc = await build(project, { from, to, ad });
+async function send(res, project, { from, to, ad, currency }) {
+  const doc = await build(project, { from, to, ad, currency });
   const name = fileName(project, from, to, ad);
   res.setHeader('Content-Type', 'application/pdf');
   res.setHeader('Content-Disposition', `attachment; filename="${name}"`);
@@ -261,10 +263,12 @@ async function send(res, project, { from, to, ad }) {
 // ---------- PDF: сравнение гипотез ----------
 const SERIES = ['#2a78d6', '#eb6834', '#1baf7a', '#eda100', '#e87ba4', '#008300', '#4a3aa7', '#e34948'];
 
-async function buildCompare(project, { from, to, items, axis = 'date' }) {
+async function buildCompare(project, { from, to, items, axis = 'date', currency }) {
   const byDay = axis === 'day';
-  const cur = project.currency || 'RUB';
-  const cmp = await metrics.compareItems(project.id, from, to, items);
+  const cur = String(currency || '').toUpperCase() === 'USD'
+    ? 'USD'
+    : (String(project.currency || '').toUpperCase() === 'USD' ? 'USD' : 'RUB');
+  const cmp = await metrics.compareItems(project.id, from, to, items, { currency: cur });
   const list = cmp.items.map((x, i) => ({ ...x, color: SERIES[i % SERIES.length], label: x.ad_name ? `${x.name} · ${x.ad_name}` : x.name }));
   const note = await vatNote(project.id);
 

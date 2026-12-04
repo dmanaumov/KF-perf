@@ -293,7 +293,7 @@
       <div class="three">
         <label class="f">Главный KPI<select class="inp" name="kpi_type">${opt('leads', 'Лиды / заявки', p.kpi_type)}${opt('sales', 'Продажи / выручка', p.kpi_type)}${opt('traffic', 'Трафик / охват', p.kpi_type)}</select></label>
         <label class="f">Статус<select class="inp" name="status">${opt('active', 'Активен', p.status)}${opt('paused', 'На паузе', p.status)}${opt('archived', 'Архив', p.status)}</select></label>
-        <label class="f">Валюта<select class="inp" name="currency">${opt('RUB', '₽ RUB', p.currency)}${opt('KZT', '₸ KZT', p.currency)}${opt('EUR', '€ EUR', p.currency)}${opt('USD', '$ USD', p.currency)}</select></label>
+        <label class="f">Валюта<select class="inp" name="currency">${opt('RUB', '₽ RUB', p.currency)}${opt('USD', '$ USD', p.currency)}</select></label>
       </div>
       <div class="f" style="font-size:12.5px;font-weight:700;color:var(--ink-2)">Услуги<div class="row" style="margin-top:6px;gap:16px">
         ${['ads', 'seo', 'geo'].map((s) => `<label class="checkline"><input type="checkbox" name="services" data-multi="1" value="${s}" ${svcs.includes(s) ? 'checked' : ''}>${SVC[s]}</label>`).join('')}</div></div>
@@ -347,7 +347,9 @@
     const hq = hashQuery();
     if (hq.get('per') && PERIODS.some(([k]) => k === hq.get('per'))) period = hq.get('per');
     if (hq.has('ad')) adFilter[id] = hq.get('ad');
-    F.setCur(p.currency);
+    if (hq.get('cur')) projectCurView[id] = normCur(hq.get('cur'));
+    const cur = projectCurView[id] || normCur(p.currency);
+    F.setCur(cur);
     const tabs = [['summary', 'Сводка'], ['campaigns', 'Кампании'], ['tasks', 'Задачи']];
     if (p.services.includes('seo')) tabs.push(['seo', 'SEO']);
     if (p.services.includes('geo')) tabs.push(['geo', 'GEO / AI']);
@@ -355,7 +357,7 @@
     main.innerHTML = `
       <div class="crumbs"><a href="#/">Обзор</a> / ${esc(p.client_name || 'Проект')}</div>
       <div class="page-head">
-        <div><h1>${esc(p.name)}</h1><div class="sub row" style="gap:6px">${svcChips(p.services)}<select id="pcur" class="cur-pick" title="Валюта проекта — в ней показываются все суммы">${[['RUB', '₽ RUB'], ['USD', '$ USD'], ['EUR', '€ EUR'], ['KZT', '₸ KZT']].map(([c, l]) => opt(c, l, p.currency)).join('')}</select>${p.site_url ? `<a class="faint" href="${esc(p.site_url)}" target="_blank" rel="noopener">${esc(p.site_url.replace(/^https?:\/\//, ''))}</a>` : ''}${p.manager ? `<span class="faint">· ${esc(p.manager.name)}</span>` : ''}</div></div>
+        <div><h1>${esc(p.name)}</h1><div class="sub row" style="gap:6px">${svcChips(p.services)}<select id="pcur" class="cur-pick" title="Валюта отображения">${currencyOpts(cur)}</select>${p.site_url ? `<a class="faint" href="${esc(p.site_url)}" target="_blank" rel="noopener">${esc(p.site_url.replace(/^https?:\/\//, ''))}</a>` : ''}${p.manager ? `<span class="faint">· ${esc(p.manager.name)}</span>` : ''}</div></div>
         <div class="row"><button class="btn primary" id="ptask">＋ Задача</button><button class="btn" id="ppdf" title="Отчёт об эффективности лидогенерации за выбранный на «Сводке» период и компанию">⬇ PDF-отчёт</button><button class="btn" id="clink">Кабинет клиента</button><button class="btn" id="pset">Настройки</button></div>
       </div>
       <div class="tabs" id="ptabs">${tabs.map(([k, l]) => `<button data-t="${k}" class="${k === tab ? 'active' : ''}">${l}</button>`).join('')}</div>
@@ -367,16 +369,15 @@
     $('#ppdf').onclick = () => {
       const [from, to] = periodRange();
       const a = document.createElement('a');
-      a.href = `/api/projects/${p.id}/report.pdf?from=${from}&to=${to}${adQ(p)}`;
+      a.href = `/api/projects/${p.id}/report.pdf?from=${from}&to=${to}${adQ(p)}${curQ(cur)}`;
       a.download = '';
       document.body.appendChild(a); a.click(); a.remove();
       toast('Готовлю PDF…');
     };
-    // Валюта прямо из шапки: меняется сразу для всего проекта (суммы в таблицах/кабинетах
-    // должны быть в этой валюте — для таблиц в другой валюте есть «курс валюты ×»)
+    // Валюта прямо из шапки: это переключатель отображения сумм (₽ / $)
     $('#pcur').onchange = async (e) => {
-      try { await put(`/projects/${p.id}`, { currency: e.target.value }); toast(`Валюта проекта: ${F.sym(e.target.value)}`); route(); }
-      catch (err) { fail(err); e.target.value = p.currency; }
+      projectCurView[id] = normCur(e.target.value);
+      route();
     };
     // Задача прямо из шапки проекта (на любой вкладке). После создания вкладка «Задачи»
     // перерисовывается, на остальных — просто тост, чтобы не сбрасывать то, что смотрят.
@@ -419,6 +420,10 @@
   // Фильтр «Объявление» (ad_name) — один на проект, общий для «Сводки» и «Кампаний»
   const adFilter = {};
   const adQ = (p) => (adFilter[p.id] ? `&ad=${encodeURIComponent(adFilter[p.id])}` : '');
+  const curQ = (cur) => (cur ? `&cur=${encodeURIComponent(cur)}` : '');
+  const normCur = (cur) => (String(cur || '').toUpperCase() === 'USD' ? 'USD' : 'RUB');
+  const projectCurView = {};
+  const currencyOpts = (cur) => [['RUB', '₽ RUB'], ['USD', '$ USD']].map(([c, l]) => opt(c, l, cur)).join('');
   const adSeg = (s, p) => (s.adNames && s.adNames.length ? `<div class="row ad-seg" style="margin:-4px 0 16px;gap:6px">
       <span class="faint" style="font-size:12.5px;font-weight:700">Компания:</span>
       <div class="ad-scroll">
@@ -467,7 +472,8 @@
 
   async function tabSummary(body, p) {
     const [from, to] = periodRange();
-    const s = await get(`/projects/${p.id}/summary?from=${from}&to=${to}${adQ(p)}`);
+    const cur = projectCurView[p.id] || normCur(p.currency);
+    const s = await get(`/projects/${p.id}/summary?from=${from}&to=${to}${adQ(p)}${curQ(cur)}`);
     const t = s.totals;
     const pv = s.prev;
     const pc = s.pacing;
@@ -512,7 +518,7 @@
       </div>`;
     bindPeriod(body, () => tabSummary(body, p));
     bindAd(body, p, () => tabSummary(body, p));
-    $('#share-sum', body).onclick = () => copyLink(`p/${p.id}/summary`, { per: period, ad: adFilter[p.id] }, 'сводку');
+    $('#share-sum', body).onclick = () => copyLink(`p/${p.id}/summary`, { per: period, ad: adFilter[p.id], cur: projectCurView[p.id] || normCur(p.currency) }, 'сводку');
     const daysInMonth = +monthEnd(pc.month).slice(8);
     Charts.bars($('#c1'), s.daily.map((d) => ({ x: d.date, y: d.spend })), { height: 170, ref: plan.budget ? plan.budget / daysInMonth : null, refLabel: plan.budget ? 'план/день' : '' });
     Charts.bars($('#c2'), s.daily.map((d) => ({ x: d.date, y: d.leads })), { height: 170, color: 'var(--chart-2)', axisFmt: F.int, fmt: F.int });
@@ -540,7 +546,8 @@
   // ---------- campaigns ----------
   async function tabCampaigns(body, p) {
     const [from, to] = periodRange();
-    const s = await get(`/projects/${p.id}/summary?from=${from}&to=${to}${adQ(p)}`);
+    const cur = projectCurView[p.id] || normCur(p.currency);
+    const s = await get(`/projects/${p.id}/summary?from=${from}&to=${to}${adQ(p)}${curQ(cur)}`);
     const hasAd = s.byCampaign.some((c) => c.ad_name);
     let filter = '';
     let sort = 'spend';
@@ -574,7 +581,7 @@
       <div class="card"><div class="row cmp-bar" id="cmpbar"></div><div class="table-wrap" id="ctab"></div></div>`;
     bindPeriod(body, () => tabCampaigns(body, p));
     bindAd(body, p, () => tabCampaigns(body, p));
-    $('#share-camp', body).onclick = () => copyLink(`p/${p.id}/campaigns`, { per: period, ad: adFilter[p.id] }, 'кампании');
+    $('#share-camp', body).onclick = () => copyLink(`p/${p.id}/campaigns`, { per: period, ad: adFilter[p.id], cur: projectCurView[p.id] || normCur(p.currency) }, 'кампании');
     // ссылка на сравнение: отмечаем гипотезы и сразу открываем попап
     const hq = hashQuery();
     if (hq.get('cmp') && !body.dataset.cmpOpened) {
@@ -597,7 +604,8 @@
   const cmpSel = {};
   async function compareModal(p, items, init = {}) {
     const [from, to] = periodRange();
-    const qs = `from=${from}&to=${to}&items=${encodeURIComponent(JSON.stringify(items))}`;
+    const cur = projectCurView[p.id] || normCur(p.currency);
+    const qs = `from=${from}&to=${to}&cur=${encodeURIComponent(cur)}&items=${encodeURIComponent(JSON.stringify(items))}`;
     let d;
     try { d = await get(`/projects/${p.id}/compare?${qs}`); } catch (e) { fail(e); return; }
     const list = d.items.map((x, i) => ({ ...x, color: Charts.SERIES[i % Charts.SERIES.length], label: x.ad_name ? `${x.name} · ${x.ad_name}` : x.name }));
@@ -642,7 +650,7 @@
         let axis = init.axis || 'date';
         $$('#cmpm button', el).forEach((x) => x.classList.toggle('active', x.dataset.m === metric));
         $$('#cmpx button', el).forEach((x) => x.classList.toggle('active', x.dataset.x === axis));
-        $('#share-cmp', el).onclick = () => copyLink(`p/${p.id}/campaigns`, { per: period, ad: adFilter[p.id], cmp: JSON.stringify(items), ax: axis === 'day' ? 'day' : '', m: metric !== 'leads' ? metric : '' }, 'сравнение');
+        $('#share-cmp', el).onclick = () => copyLink(`p/${p.id}/campaigns`, { per: period, ad: adFilter[p.id], cur, cmp: JSON.stringify(items), ax: axis === 'day' ? 'day' : '', m: metric !== 'leads' ? metric : '' }, 'сравнение');
         const val = (dd, m) => (m === 'cpl' ? (dd.leads ? dd.spend / dd.leads : null) : dd[m]);
         const drawLine = () => {
           const byDay = axis === 'day';
@@ -1191,7 +1199,7 @@
       <td><input class="inp num" name="cpl_target" value="${r.cpl_target ?? ''}" inputmode="decimal"></td><td><input class="inp num" name="revenue" value="${r.revenue ?? ''}" inputmode="decimal"></td></tr>`; };
     body.innerHTML = `<div class="card">
       <div class="card-head"><h3>План / KPI на месяц</h3><select class="inp" id="pm" style="width:auto">${months.map((m) => opt(m, F.month(m), month)).join('')}</select></div>
-      <div class="table-wrap"><table class="t" id="pt"><thead><tr><th>Уровень</th><th>Бюджет, ${F.sym()}</th><th>Лиды</th><th>Целевой CPL, ${F.sym()}</th><th>Выручка, ${F.sym()}</th></tr></thead><tbody>
+      <div class="table-wrap"><table class="t" id="pt"><thead><tr><th>Уровень</th><th>Бюджет, ${F.sym(p.currency)}</th><th>Лиды</th><th>Целевой CPL, ${F.sym(p.currency)}</th><th>Выручка, ${F.sym(p.currency)}</th></tr></thead><tbody>
         ${line('', 'Проект целиком')}${platforms.map((x) => line(x, plat(x).label)).join('')}
       </tbody></table></div>
       <p class="faint" style="font-size:12px">План по проекту — основа пейсинга и сигналов. Разбивка по каналам — по желанию. Пустые строки не сохраняются.</p>
@@ -1213,7 +1221,7 @@
     const segText = (x) => {
       const s = x.seg || {};
       if (s.status === 'closed') return `<span class="chip good">распределён</span>`;
-      if (s.status === 'open_prev') return `<span class="chip accent">идёт</span> <span class="faint">освоено ≈ ${F.money(s.used)} из ${F.money(s.amount)}</span>`;
+      if (s.status === 'open_prev') return `<span class="chip accent">идёт</span> <span class="faint">освоено ≈ ${F.money(s.used, F.sym(p.currency))} из ${F.money(s.amount, F.sym(p.currency))}</span>`;
       if (s.status === 'open_full') return `<span class="chip bad">израсходован</span> <span class="faint">траты площадок уже покрыли платёж — дальше расход не растёт, внесите следующий платёж</span>`;
       if (s.status === 'open_nobase') return `<span class="chip">идёт</span> <span class="faint">пока считаем по отчёту о тратах — нет прошлого платежа для коэффициента. Закроется следующим платежом или датой «по»</span>`;
       if (s.status === 'empty') return `<span class="chip bad">не распределён</span> <span class="faint">за эти даты нет трат площадок</span>`;
@@ -1222,19 +1230,19 @@
     const range = (s) => (s.from ? `${F.date(s.from)} — ${s.to ? F.date(s.to) : 'сейчас'}` : '');
     box.innerHTML = `<div class="card">
       <div class="card-head"><h3>Платежи заказчика</h3><span class="hint">${d.active ? '<span class="chip good">расход считается от платежей</span>' : 'платежей нет — расход по отчётам площадок'}</span></div>
-      <p class="muted" style="margin-top:0">Суммы, которые внёс клиент (до налогов и комиссий), в валюте проекта (${F.sym()}). Платёж покрывает траты площадок с даты оплаты до следующего платежа
+      <p class="muted" style="margin-top:0">Суммы, которые внёс клиент (до налогов и комиссий), в валюте проекта (${F.sym(p.currency)}). Платёж покрывает траты площадок с даты оплаты до следующего платежа
         и раскладывается по дням пропорционально им: коэффициент = платёж ÷ траты площадок за промежуток. Отсюда считаются расход, CPL, план/факт, сравнение и PDF.
         Текущий платёж, который ещё откручивается, берёт коэффициент прошлого. Дни до первого платежа — по коэффициенту ближайшего.</p>
       <form class="pay-form" id="payf">
         <label class="f">Дата платежа<input class="inp" type="date" name="date" value="${today()}" required></label>
-        <label class="f">Сумма, ${F.sym()}<input class="inp num" name="amount" inputmode="decimal" placeholder="1 000 000" required></label>
+        <label class="f">Сумма, ${F.sym(p.currency)}<input class="inp num" name="amount" inputmode="decimal" placeholder="1 000 000" required></label>
         <label class="f" title="Необязательно: если платёж закончился раньше следующего — последний день, который он покрывает">Покрывает по<input class="inp" type="date" name="until"></label>
         <label class="f">Комментарий<input class="inp" name="note" placeholder="счёт №, за что"></label>
         <button class="btn primary">Добавить</button>
       </form>
       ${d.payments.length ? `<div class="table-wrap mt"><table class="t"><thead><tr><th>Дата</th><th class="r">Сумма</th><th>Покрывает</th><th class="r" title="Траты по отчётам площадок за промежуток (с курсом и НДС из настроек таблиц)">Траты площадок</th><th class="r" title="платёж ÷ траты площадок">Коэф.</th><th>Статус</th><th></th></tr></thead><tbody>
-        ${d.payments.map((x) => `<tr><td class="nowrap strong">${F.date(x.date)}</td><td class="r strong">${F.money(x.amount)}</td>
-          <td class="nowrap faint">${range(x.seg)}${x.until ? ' · по дату' : ''}</td><td class="r">${F.money(x.seg.spend)}</td>
+        ${d.payments.map((x) => `<tr><td class="nowrap strong">${F.date(x.date)}</td><td class="r strong">${F.money(x.amount, F.sym(p.currency))}</td>
+          <td class="nowrap faint">${range(x.seg)}${x.until ? ' · по дату' : ''}</td><td class="r">${F.money(x.seg.spend, F.sym(p.currency))}</td>
           <td class="r">${x.seg.k != null ? '×' + F.dec(x.seg.k, 3) : '—'}</td>
           <td>${segText(x)}${x.note ? `<div class="faint" style="font-size:12px">${esc(x.note)}</div>` : ''}</td>
           <td class="r nowrap"><button class="btn ghost sm" data-pe="${x.id}" title="Изменить">✎</button><button class="btn ghost sm" data-pd="${x.id}" title="Удалить">×</button></td></tr>`).join('')}
@@ -1253,7 +1261,7 @@
       const x = d.payments.find((y) => String(y.id) === b.dataset.pe);
       modal('Платёж заказчика', `<form class="form" id="pef">
         <div class="two"><label class="f">Дата платежа<input class="inp" type="date" name="date" value="${esc(x.date)}" required></label>
-        <label class="f">Сумма, ${F.sym()}<input class="inp num" name="amount" value="${x.amount}" inputmode="decimal" required></label></div>
+        <label class="f">Сумма, ${F.sym(p.currency)}<input class="inp num" name="amount" value="${x.amount}" inputmode="decimal" required></label></div>
         <label class="f">Покрывает по (необязательно)<input class="inp" type="date" name="until" value="${esc(x.until || '')}"></label>
         <label class="f">Комментарий<input class="inp" name="note" value="${esc(x.note || '')}"></label>
         <div class="modal-foot"><button class="btn primary">Сохранить</button></div></form>`, {

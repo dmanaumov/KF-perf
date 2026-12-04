@@ -165,13 +165,14 @@ r.get('/projects', wrap(async (req, res) => {
 }));
 
 function projectFields(b) {
+  const currency = String(b.currency || '').toUpperCase() === 'USD' ? 'USD' : 'RUB';
   return {
     name: String(b.name || '').trim(),
     client_name: b.client_name || null,
     site_url: b.site_url || null,
     status: ['active', 'paused', 'archived'].includes(b.status) ? b.status : 'active',
     kpi_type: ['leads', 'sales', 'traffic'].includes(b.kpi_type) ? b.kpi_type : 'leads',
-    currency: b.currency || 'RUB',
+    currency,
     manager_id: b.manager_id || null,
     brand_terms: arr(b.brand_terms),
     competitors: arr(b.competitors),
@@ -234,8 +235,12 @@ r.get(`${P}/summary`, loadProject, wrap(async (req, res) => {
   const to = isDate(req.query.to) ? req.query.to : today();
   const from = isDate(req.query.from) ? req.query.from : monthStart(to);
   if (from > to) return bad(res, 'Неверный период');
-  const [summary, pace] = await Promise.all([metrics.projectSummary(req.project.id, from, to, { ad: String(req.query.ad || '').slice(0, 300) }), metrics.pacing(req.project.id)]);
-  res.json({ ...summary, pacing: pace, alerts: await metrics.alerts(req.project, pace) });
+  const cur = String(req.query.cur || '').slice(0, 10);
+  const [summary, pace] = await Promise.all([
+    metrics.projectSummary(req.project.id, from, to, { ad: String(req.query.ad || '').slice(0, 300), currency: cur }),
+    metrics.pacing(req.project.id, undefined, { currency: cur }),
+  ]);
+  res.json({ ...summary, pacing: pace, alerts: await metrics.alerts(req.project, pace, cur) });
 }));
 
 // Сравнение гипотез (строк «Кампаний»): ?from&to&items=[["platform","campaign_id"], …] — от 2 до 8
@@ -254,12 +259,12 @@ function compareParams(req) {
 r.get(`${P}/compare`, loadProject, wrap(async (req, res) => {
   const q = compareParams(req);
   if (q.error) return bad(res, q.error);
-  res.json(await metrics.compareItems(req.project.id, q.from, q.to, q.items));
+  res.json(await metrics.compareItems(req.project.id, q.from, q.to, q.items, { currency: String(req.query.cur || '').slice(0, 10) }));
 }));
 r.get(`${P}/compare.pdf`, loadProject, wrap(async (req, res) => {
   const q = compareParams(req);
   if (q.error) return bad(res, q.error);
-  await require('../report').sendCompare(res, req.project, q);
+  await require('../report').sendCompare(res, req.project, { ...q, currency: String(req.query.cur || '').slice(0, 10) });
 }));
 
 // PDF «Отчёт об эффективности лидогенерации» — тот же период и фильтр компании, что на «Сводке»
@@ -267,7 +272,7 @@ r.get(`${P}/report.pdf`, loadProject, wrap(async (req, res) => {
   const to = isDate(req.query.to) ? req.query.to : today();
   const from = isDate(req.query.from) ? req.query.from : monthStart(to);
   if (from > to) return bad(res, 'Неверный период');
-  await require('../report').send(res, req.project, { from, to, ad: String(req.query.ad || '').slice(0, 300) });
+  await require('../report').send(res, req.project, { from, to, ad: String(req.query.ad || '').slice(0, 300), currency: String(req.query.cur || '').slice(0, 10) });
 }));
 
 r.get(`${P}/plans`, loadProject, wrap(async (req, res) => {
