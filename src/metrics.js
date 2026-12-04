@@ -132,7 +132,7 @@ async function projectSummary(projectId, from, to, { campaigns = true, ad = '', 
   const series = [];
   for (let d = from; d <= to; d = addDays(d, 1)) series.push(map.get(d) || { date: d, impressions: 0, clicks: 0, spend: 0, spend_platform: 0, leads: 0, revenue: 0 });
 
-  return {
+  const out = {
     from, to, prevFrom, prevTo,
     ad: ad || '',
     // 'payments' — расход посчитан от платежей заказчика; 'platform' — по отчётам площадок
