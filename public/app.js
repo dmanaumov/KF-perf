@@ -1221,14 +1221,19 @@
         const list = await get(`/projects/${p.id}/sheets/lead-push-log?limit=30`);
         if (!list.length) { host.innerHTML = '<div class="empty">Отправок пока нет</div>'; return; }
         host.innerHTML = `<div class="table-wrap"><table class="t"><thead><tr><th>Когда</th><th>Статус</th><th>Лид</th><th>HTTP</th><th>Источник</th><th>Сообщение</th></tr></thead><tbody>
-          ${list.map((x) => `<tr>
-            <td class="nowrap faint">${F.dateTime(x.created_at)}</td>
-            <td><span class="chip ${x.status === 'error' ? 'bad' : x.status === 'created' ? 'good' : 'accent'}">${esc(x.status)}</span></td>
-            <td class="strong">${esc((x.payload && (x.payload.contact || x.payload.email || x.payload.phone || x.external_id)) || x.external_id)}</td>
-            <td class="r">${x.http_status || '—'}</td>
-            <td>${esc((x.payload && x.payload.source) || '')}</td>
-            <td class="faint">${esc(x.error || (x.response && (x.response.message || x.response.error || '')) || '')}</td>
-          </tr>`).join('')}
+          ${list.map((x) => {
+            const dbg = x.response && (x.response.debug || (x.response.body && x.response.body.debug));
+            const msg = x.error || (x.response && (x.response.message || x.response.error || (x.response.body && (x.response.body.message || x.response.body.error)) || '')) || '';
+            const details = dbg ? `leadCount=${dbg.leadCount ?? '—'}, badDate=${dbg.meta ? dbg.meta.badDate ?? '—' : '—'}, used=${dbg.meta ? dbg.meta.used ?? '—' : '—'}` : '';
+            return `<tr>
+              <td class="nowrap faint">${F.dateTime(x.created_at)}</td>
+              <td><span class="chip ${x.status === 'error' ? 'bad' : x.status === 'created' ? 'good' : 'accent'}">${esc(x.status)}</span></td>
+              <td class="strong">${esc((x.payload && (x.payload.contact || x.payload.email || x.payload.phone || x.external_id)) || x.external_id)}</td>
+              <td class="r">${x.http_status || '—'}</td>
+              <td>${esc((x.payload && x.payload.source) || '')}</td>
+              <td class="faint">${esc(msg)}${details ? `<div style="margin-top:4px;font-size:11px;opacity:.8">${esc(details)}</div>` : ''}</td>
+            </tr>`;
+          }).join('')}
         </tbody></table></div>`;
       } catch (e) { host.innerHTML = `<div class="empty">${esc(e.message)}</div>`; }
     };

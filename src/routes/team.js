@@ -492,21 +492,31 @@ r.post(`${P}/sheets/test-lead-push`, loadProject, wrap(async (req, res) => {
   const lead = (rows.leads && rows.leads[0]) || null;
   const project = await db.one('SELECT id, name, client_name FROM projects WHERE id=$1', [req.project.id]);
   const sheetKey = i.settings.url || `integration:${i.id}`;
+  const debug = {
+    role,
+    sheetKey,
+    leadDefaults: i.settings.lead_defaults || {},
+    fieldMap: i.settings.field_map || {},
+    meta: rows.meta || null,
+    leadCount: rows.leads ? rows.leads.length : 0,
+  };
   if (!lead) {
     const payload = { externalId: `test-${i.id}-${Date.now()}`, source: 'test', platform: 'other', stage: 'new' };
-    await sales.logAttempt(project.id, payload, null, { sheetKey, status: 'error', error: 'В таблице нет лидов для тестовой отправки' });
-    return bad(res, `В таблице нет лидов для тестовой отправки${rows.meta ? ` (без даты: ${rows.meta.badDate || 0}, спам/дубли: ${rows.meta.junk || 0}, использовано: ${rows.meta.used || 0})` : ''}`);
+    const message = `В таблице нет лидов для тестовой отправки (без даты: ${rows.meta ? rows.meta.badDate || 0 : 0}, спам/дубли: ${rows.meta ? rows.meta.junk || 0 : 0}, использовано: ${rows.meta ? rows.meta.used || 0 : 0})`;
+    await sales.logAttempt(project.id, payload, { ok: false, status: 422, body: { message }, debug }, { sheetKey, status: 'error', error: message });
+    return res.status(422).json({ ok: false, message, debug, payload });
   }
   const payload = sales.leadPayload(lead, { project, sheetKey, rowNo: 1 });
+  debug.selectedLead = payload;
   try {
     const result = await sales.pushLead(payload);
     const status = result.ok ? (result.status === 201 ? 'created' : 'updated') : 'error';
-    await sales.logAttempt(project.id, payload, result, { sheetKey, status, error: result.ok ? null : (result.body && (result.body.message || result.body.error)) || `HTTP ${result.status}` });
-    if (!result.ok) return res.status(502).json({ ok: false, message: (result.body && (result.body.message || result.body.error)) || `HTTP ${result.status}`, result, payload });
-    res.json({ ok: true, result, payload });
+    await sales.logAttempt(project.id, payload, { ...result, debug }, { sheetKey, status, error: result.ok ? null : (result.body && (result.body.message || result.body.error)) || `HTTP ${result.status}` });
+    if (!result.ok) return res.status(502).json({ ok: false, message: (result.body && (result.body.message || result.body.error)) || `HTTP ${result.status}`, result, payload, debug });
+    res.json({ ok: true, result, payload, debug });
   } catch (err) {
-    await sales.logAttempt(project.id, payload, null, { sheetKey, error: err.message });
-    res.status(502).json({ ok: false, message: err.message, payload });
+    await sales.logAttempt(project.id, payload, { ok: false, status: 500, body: { message: err.message }, debug }, { sheetKey, error: err.message });
+    res.status(502).json({ ok: false, message: err.message, payload, debug });
   }
 }));
 
