@@ -1222,42 +1222,8 @@
       ${row('leads', 'Таблица лидов', 'одна строка = один лид, или колонка «Лиды» с количеством')}
       ${row('spend', 'Таблица расходов', 'колонки «Дата» и «Расход» по дням')}
       ${KF_GUIDES.html('gsheet', { compact: true })}
-    </form>
-    <div class="card mt"><div class="card-head"><h3>Журнал отправок в Sales Portal</h3><button type="button" class="btn sm" id="lead-log-refresh">Обновить</button></div>
-      <div id="lead-log"><div class="empty">Загружаем…</div></div></div>`;
+    </form>`;
     if ($('#leads-map-btn', box)) $('#leads-map-btn', box).onclick = leadMapModal;
-    const loadLeadLog = async () => {
-      const host = $('#lead-log', box);
-      if (!host) return;
-      host.innerHTML = '<div class="faint">Загружаем журнал…</div>';
-      try {
-        const list = await get(`/projects/${p.id}/sheets/lead-push-log?limit=30`);
-        if (!list.length) { host.innerHTML = '<div class="empty">Отправок пока нет</div>'; return; }
-        host.innerHTML = `<div class="table-wrap"><table class="t"><thead><tr><th>Когда</th><th>Статус</th><th>Лид</th><th>HTTP</th><th>Источник</th><th>Сообщение</th></tr></thead><tbody>
-          ${list.map((x) => {
-            const dbg = x.response && (x.response.debug || (x.response.body && x.response.body.debug));
-            const msg = x.error || (x.response && (x.response.message || x.response.error || (x.response.body && (x.response.body.message || x.response.body.error)) || '')) || '';
-            const details = dbg ? [
-              `leadCount=${dbg.leadCount ?? '—'}`,
-              `read=${dbg.meta ? dbg.meta.read ?? '—' : '—'}`,
-              `used=${dbg.meta ? dbg.meta.used ?? '—' : '—'}`,
-              `badDate=${dbg.meta ? dbg.meta.badDate ?? '—' : '—'}`,
-              `junk=${dbg.meta ? dbg.meta.junk ?? '—' : '—'}`,
-              `fields=${Object.keys(dbg.fieldMap || {}).join(',') || '—'}`,
-              `defaults=${Object.keys(dbg.leadDefaults || {}).join(',') || '—'}`,
-            ].join(' · ') : '';
-            return `<tr>
-              <td class="nowrap faint">${F.dateTime(x.created_at)}</td>
-              <td><span class="chip ${x.status === 'error' ? 'bad' : x.status === 'created' ? 'good' : 'accent'}">${esc(x.status)}</span></td>
-              <td class="strong">${esc((x.payload && (x.payload.contact || x.payload.email || x.payload.phone || x.external_id)) || x.external_id)}</td>
-              <td class="r">${x.http_status || '—'}</td>
-              <td>${esc((x.payload && x.payload.source) || '')}</td>
-              <td class="faint">${esc(msg)}${details ? `<div style="margin-top:4px;font-size:11px;opacity:.8">${esc(details)}</div>` : ''}</td>
-            </tr>`;
-          }).join('')}
-        </tbody></table></div>`;
-      } catch (e) { host.innerHTML = `<div class="empty">${esc(e.message)}</div>`; }
-    };
     if ($('#leads-test-btn', box)) $('#leads-test-btn', box).onclick = async () => {
       const btn = $('#leads-test-btn', box);
       btn.disabled = true;
@@ -1265,10 +1231,8 @@
       try {
         const r = await post(`/projects/${p.id}/sheets/test-lead-push`, { role: 'leads' });
         toast(`Тестовая отправка: ${r.result && r.result.status === 201 ? 'создан' : 'обновлён'} лид`);
-        await loadLeadLog();
-      } catch (e) { fail(e); await loadLeadLog(); } finally { btn.disabled = false; btn.textContent = 'Тестовая отправка'; }
+      } catch (e) { fail(e); } finally { btn.disabled = false; btn.textContent = 'Тестовая отправка'; }
     };
-    if ($('#lead-log-refresh', box)) $('#lead-log-refresh', box).onclick = loadLeadLog;
     $('#sheets-form', box).onsubmit = async (e) => {
       e.preventDefault();
       const v = formData(e.target);
@@ -1286,7 +1250,6 @@
           return `${name}: ${m.sheets > 1 ? `листов ${m.sheets}, ` : ""}${m.used ?? x.rows} записей${m.junk ? `, спам/дубли ${m.junk}` : ''}${m.badDate ? `, без даты ${m.badDate}` : ''}`;
         }).filter(Boolean);
         toast(msgs.join(' · ') || 'Сохранено', Object.values(r.results).some((x) => x.ok === false));
-        await loadLeadLog();
         onSaved();
       } catch (err) { fail(err); btn.disabled = false; btn.textContent = 'Сохранить и загрузить'; }
     };
@@ -1295,10 +1258,8 @@
       const ids = ['leads', 'spend'].map((r) => d[r] && d[r].id).filter(Boolean);
       for (const id of ids) await post(`/projects/${p.id}/integrations/${id}/sync`).catch(fail);
       toast('Таблицы перечитаны');
-      await loadLeadLog();
       onSaved();
     };
-    if ($('#lead-log', box)) loadLeadLog();
   }
 
   // ---------- channels / integrations ----------

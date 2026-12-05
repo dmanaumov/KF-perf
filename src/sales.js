@@ -6,6 +6,25 @@ const { request } = require('./http');
 
 const norm = (v) => String(v || '').trim();
 const lower = (v) => norm(v).toLowerCase();
+function portalLog(level, event, data) {
+  const line = `[sales] ${event} ${JSON.stringify(data)}`;
+  if (level === 'error') console.error(line);
+  else if (level === 'warn') console.warn(line);
+  else console.log(line);
+}
+function summarizeLead(payload) {
+  if (!payload) return {};
+  return {
+    externalId: payload.externalId,
+    source: payload.source,
+    platform: payload.platform,
+    stage: payload.stage,
+    company: payload.company,
+    contact: payload.contact,
+    email: payload.email,
+    phone: payload.phone,
+  };
+}
 const dateStr = (v) => {
   if (!v) return undefined;
   const s = String(v).trim();
@@ -62,7 +81,10 @@ function leadPayload(lead, { project, sheetKey, rowNo }) {
 async function pushLead(payload) {
   const baseUrl = settings.get('SALES_PORTAL_URL') || config.salesPortalUrl;
   const apiKey = settings.get('SALES_PORTAL_API_KEY') || config.salesPortalApiKey;
-  if (!baseUrl || !apiKey) return { skipped: true };
+  if (!baseUrl || !apiKey) {
+    portalLog('warn', 'ingest-skip', { reason: 'missing-config', baseUrl: !!baseUrl, apiKey: !!apiKey, lead: summarizeLead(payload) });
+    return { skipped: true };
+  }
   const res = await request(`${baseUrl}/api/ingest/leads`, {
     method: 'POST',
     headers: {
@@ -74,6 +96,14 @@ async function pushLead(payload) {
   const text = await res.text();
   let body = null;
   try { body = text ? JSON.parse(text) : null; } catch (e) { body = { raw: text }; }
+  portalLog(res.ok ? 'log' : 'error', 'ingest-response', {
+    url: `${baseUrl}/api/ingest/leads`,
+    status: res.status,
+    ok: res.ok,
+    lead: summarizeLead(payload),
+    response: body,
+    raw: text,
+  });
   return { status: res.status, ok: res.ok, body };
 }
 
@@ -81,7 +111,10 @@ async function pushLeads(project, leads, { sheetKey = '' } = {}) {
   if (!Array.isArray(leads) || !leads.length) return { sent: 0, created: 0, updated: 0, skipped: true };
   const baseUrl = settings.get('SALES_PORTAL_URL') || config.salesPortalUrl;
   const apiKey = settings.get('SALES_PORTAL_API_KEY') || config.salesPortalApiKey;
-  if (!baseUrl || !apiKey) return { sent: 0, created: 0, updated: 0, skipped: true };
+  if (!baseUrl || !apiKey) {
+    portalLog('warn', 'bulk-skip', { reason: 'missing-config', baseUrl: !!baseUrl, apiKey: !!apiKey, projectId: project.id });
+    return { sent: 0, created: 0, updated: 0, skipped: true };
+  }
   const out = { sent: 0, created: 0, updated: 0, errors: [] };
   for (let i = 0; i < leads.length; i++) {
     const payload = leadPayload(leads[i], { project, sheetKey, rowNo: i + 1 });
