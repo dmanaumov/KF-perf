@@ -529,14 +529,18 @@ r.put(`${P}/sheets`, loadProject, wrap(async (req, res) => {
     if (rate && !(parseFloat(rate) > 0)) return bad(res, 'Курс валюты должен быть положительным числом');
     const vat = String(b[role].vat || '').replace(',', '.').replace('%', '').trim();
     if (vat && !(parseFloat(vat) >= 0 && parseFloat(vat) < 100)) return bad(res, 'НДС — число процентов от 0 до 99');
-    let fieldMap = b[role].field_map || {};
+    let fieldMap = b[role].field_map;
     if (typeof fieldMap === 'string') {
-      try { fieldMap = JSON.parse(fieldMap); } catch (e) { fieldMap = {}; }
+      try { fieldMap = fieldMap.trim() ? JSON.parse(fieldMap) : undefined; } catch (e) { fieldMap = undefined; }
     }
-    let leadDefaults = b[role].lead_defaults || {};
+    if (!fieldMap && cur && cur.settings && cur.settings.field_map) fieldMap = cur.settings.field_map;
+    fieldMap = fieldMap || {};
+    let leadDefaults = b[role].lead_defaults;
     if (typeof leadDefaults === 'string') {
-      try { leadDefaults = JSON.parse(leadDefaults); } catch (e) { leadDefaults = {}; }
+      try { leadDefaults = leadDefaults.trim() ? JSON.parse(leadDefaults) : undefined; } catch (e) { leadDefaults = undefined; }
     }
+    if (!leadDefaults && cur && cur.settings && cur.settings.lead_defaults) leadDefaults = cur.settings.lead_defaults;
+    leadDefaults = leadDefaults || {};
     const settingsObj = { url, role, default_platform: def, rate: rate || '', vat: vat || '', all_sheets: !!b[role].all_sheets, field_map: fieldMap, lead_defaults: leadDefaults };
     let id;
     if (cur) {
