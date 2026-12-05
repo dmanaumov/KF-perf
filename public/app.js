@@ -1117,7 +1117,7 @@
       if (x.status === 'never') return '<span class="chip warn">ещё не загружена</span>';
       return `<span class="chip good">загружено</span> <span class="faint" style="font-size:12.5px">${F.int(x.rows)} строк${x.first_date ? ` · ${F.date(x.first_date)} — ${F.date(x.last_date)}` : ''} · обновлено ${F.ago(x.last_sync_at)}</span>`;
     };
-    const mapCount = (x) => Object.keys((x && x.field_map) || {}).length;
+    const mapCount = (x) => Object.keys((x && x.field_map) || {}).length + Object.keys((x && x.lead_defaults) || {}).length;
     const leadMapModal = async () => {
       try {
         const prev = d.leads && d.leads.field_map ? d.leads.field_map : {};
@@ -1127,28 +1127,33 @@
         const optHeader = (v) => `<option value="${esc(v)}">${esc(v)}</option>`;
         const rows = LEAD_FIELDS.map(([field, label]) => `<tr>
           <td class="strong">${esc(label)}</td>
-          <td><select class="inp" data-field="${field}" style="width:100%">
-            <option value="">— не использовать —</option>
-            ${headers.map(optHeader).join('')}
-          </select></td>
+          <td>
+            <select class="inp" data-field="${field}" style="width:100%">
+              <option value="">— не использовать —</option>
+              ${field === 'date' ? '<option value="__now__">Текущее время</option>' : ''}
+              ${headers.map(optHeader).join('')}
+            </select>
+            <input class="inp" data-value="${field}" placeholder="${field === 'date' ? 'или фиксированная дата' : 'или фиксированное значение'}" style="width:100%;margin-top:6px">
+          </td>
         </tr>`).join('');
-        const defaultsHtml = LEAD_DEFAULT_FIELDS.map(([field, label]) => `<label class="f">${esc(label)}<input class="inp" data-default="${field}" placeholder="необязательно"></label>`).join('');
         modal('Конструктор полей таблицы лидов', `
-          <p class="muted" style="margin-top:0">Сопоставьте колонку таблицы с сущностью. Всё, что не сопоставлено, уйдёт в <code>meta</code>.</p>
-          <div class="table-wrap"><table class="t"><thead><tr><th>Сущность</th><th>Колонка</th></tr></thead><tbody>${rows}</tbody></table></div>
-          <div class="card mt" style="padding:14px"><h3 style="margin-top:0">Фиксированные значения</h3><p class="muted" style="margin:6px 0 12px">Эти поля будут подставляться в каждый лид, если в таблице они не указаны отдельной колонкой.</p><div class="grid g-21">${defaultsHtml}</div></div>
+          <p class="muted" style="margin-top:0">В каждой строке можно выбрать колонку из таблицы или ввести фиксированное значение. Всё, что не сопоставлено, уйдёт в <code>meta</code>.</p>
+          <div class="table-wrap"><table class="t"><thead><tr><th>Сущность</th><th>Колонка / значение</th></tr></thead><tbody>${rows}</tbody></table></div>
           <div class="modal-foot"><button class="btn primary" id="fm-save">Сохранить сопоставление</button></div>`, {
           wide: true,
           onMount: (el, close) => {
             $('#fm-save', el).onclick = () => {
               const map = {};
-              $$('select[data-field]', el).forEach((s) => {
-                if (s.value) map[s.dataset.field] = s.value;
-              });
               const defaults = {};
-              $$('input[data-default]', el).forEach((i) => {
-                const v = String(i.value || '').trim();
-                if (v) defaults[i.dataset.default] = v;
+              $$('select[data-field]', el).forEach((s) => {
+                const field = s.dataset.field;
+                const v = String(s.value || '').trim();
+                const fixed = String(($(`input[data-value="${field}"]`, el) || {}).value || '').trim();
+                if (fixed) defaults[field] = fixed;
+                else if (v) {
+                  if (v === '__now__') defaults[field] = '__now__';
+                  else map[field] = v;
+                }
               });
               const inp = $(`input[name="leads_field_map"]`, box);
               if (inp) inp.value = JSON.stringify(map);
@@ -1158,12 +1163,19 @@
               d.leads.field_map = map;
               d.leads.lead_defaults = defaults;
               const cnt = $('#leads-map-count', box);
-              if (cnt) cnt.textContent = `${Object.keys(map).length} полей`;
+              if (cnt) cnt.textContent = `${Object.keys(map).length + Object.keys(defaults).length} полей`;
               toast('Сопоставление полей обновлено — нажмите «Сохранить и загрузить»');
               close();
             };
-            $$('select[data-field]', el).forEach((s) => { if (prev[s.dataset.field]) s.value = prev[s.dataset.field]; });
-            $$('input[data-default]', el).forEach((i) => { if (prevDefaults[i.dataset.default]) i.value = prevDefaults[i.dataset.default]; });
+            $$('select[data-field]', el).forEach((s) => {
+              const field = s.dataset.field;
+              const val = prevDefaults[field] === '__now__' ? '__now__' : prev[field];
+              if (val) s.value = val;
+            });
+            $$('input[data-value]', el).forEach((i) => {
+              const field = i.dataset.value;
+              if (prevDefaults[field] && prevDefaults[field] !== '__now__') i.value = prevDefaults[field];
+            });
           },
         });
       } catch (e) { fail(e); }

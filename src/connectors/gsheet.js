@@ -75,6 +75,12 @@ function parseCsvTable(text) {
 }
 
 const TZ = process.env.TZ_REPORTS || 'Europe/Moscow';
+function todayStr() {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: TZ }).format(new Date());
+}
+function nowIso() {
+  return new Date().toISOString();
+}
 function parseDate(v) {
   const s = String(v || '').trim();
   if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?(Z|[+-]\d{2}:?\d{2})$/.test(s)) {
@@ -187,8 +193,8 @@ function toLeadPayload(row, col, head, platform, fallback, settings, rowNo) {
     const key = String(h || '').trim();
     if (String(v || '').trim()) meta[key || `col_${i + 1}`] = String(v).trim();
   });
-  const timestamp = String(get('date') || '').trim();
-  if (timestamp) meta.timestamp = timestamp;
+  const timestamp = String(defaults.date || get('date') || '').trim();
+  if (timestamp) meta.timestamp = timestamp === '__now__' ? nowIso() : timestamp;
   ['ad_id', 'campaign_id', 'adset_id', 'form_id'].forEach((k) => {
     const v = get(k);
     if (String(v || '').trim()) meta[k] = String(v).trim();
@@ -244,6 +250,10 @@ function toRows(text, settings = {}) {
   const table = parseCsvTable(text);
   if (!table.length) throw new Error('Таблица пустая');
   const fieldMap = parseFieldMap(settings.field_map);
+  const leadDefaults = parseFieldMap(settings.lead_defaults);
+  const fixedDate = String(leadDefaults.date || '').trim();
+  const fixedDateNow = fixedDate === '__now__';
+  const fixedDateValue = fixedDateNow ? todayStr() : parseDate(fixedDate);
   // заголовок — первая из первых 10 строк, где нашлась колонка с датой
   let headIdx = -1;
   let col = null;
@@ -257,6 +267,7 @@ function toRows(text, settings = {}) {
   }
   if (headIdx < 0) throw new Error('Не нашёл колонку с датой. Назовите её «Дата» в первой строке листа');
   if (role === 'spend' && col.spend === undefined) throw new Error('В таблице расходов нет колонки «Расход» (или «Затраты»)');
+  if (fixedDate && !fixedDateNow && !fixedDateValue) throw new Error('Для поля «Метка времени» указано невалидное значение');
   const head = table[headIdx].map((h) => String(h || '').trim());
   Object.entries(fieldMap).forEach(([field, header]) => {
     const idx = head.findIndex((h) => norm(h) === norm(header));
@@ -269,7 +280,7 @@ function toRows(text, settings = {}) {
   for (const r of table.slice(headIdx + 1)) {
     const rowNo = stat.read + 2;
     stat.read++;
-    const date = parseDate(r[col.date]);
+    const date = fixedDate ? fixedDateValue : parseDate(r[col.date]);
     if (!date) { stat.badDate++; continue; }
     if (col.status !== undefined && JUNK.test(r[col.status] || '')) { stat.junk++; continue; }
     if (r.some((c) => /^(тест|test|тестовый лид|test lead)$/i.test(c))) { stat.junk++; continue; }
