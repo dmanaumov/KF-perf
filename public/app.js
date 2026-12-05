@@ -1160,7 +1160,7 @@
               });
               $('#fm-save', el).disabled = true;
               $('#fm-save', el).textContent = 'Сохраняю…';
-              post(`/projects/${p.id}/sheets/mapping`, { role: 'leads', field_map: map, lead_defaults: defaults })
+              put(`/projects/${p.id}/sheets/mapping`, { role: 'leads', field_map: map, lead_defaults: defaults })
                 .then((r) => {
                   const inp = $(`input[name="leads_field_map"]`, box);
                   if (inp) inp.value = JSON.stringify(r.field_map || map);
