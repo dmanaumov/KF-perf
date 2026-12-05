@@ -459,7 +459,7 @@ async function projectSheets(pid) {
   const out = {};
   for (const role of SHEET_ROLES) {
     const i = list.find((x) => (x.settings || {}).role === role);
-    out[role] = i ? { id: i.id, url: i.settings.url || '', default_platform: i.settings.default_platform || 'other', rate: i.settings.rate || '', vat: i.settings.vat || '', all_sheets: String(i.settings.all_sheets) === 'true', field_map: i.settings.field_map || {}, status: i.status, last_sync_at: i.last_sync_at, last_error: i.last_error, rows: i.rows_count, first_date: i.first_date, last_date: i.last_date } : null;
+    out[role] = i ? { id: i.id, url: i.settings.url || '', default_platform: i.settings.default_platform || 'other', rate: i.settings.rate || '', vat: i.settings.vat || '', all_sheets: String(i.settings.all_sheets) === 'true', field_map: i.settings.field_map || {}, lead_defaults: i.settings.lead_defaults || {}, status: i.status, last_sync_at: i.last_sync_at, last_error: i.last_error, rows: i.rows_count, first_date: i.first_date, last_date: i.last_date } : null;
   }
   return out;
 }
@@ -490,17 +490,22 @@ r.post(`${P}/sheets/test-lead-push`, loadProject, wrap(async (req, res) => {
   const gs = connectors.get('gsheet');
   const rows = await gs.fetchStats(null, i.settings || {});
   const lead = (rows.leads && rows.leads[0]) || null;
-  if (!lead) return bad(res, 'В таблице нет лидов для тестовой отправки');
   const project = await db.one('SELECT id, name, client_name FROM projects WHERE id=$1', [req.project.id]);
-  const payload = sales.leadPayload(lead, { project, sheetKey: i.settings.url || `integration:${i.id}`, rowNo: 1 });
+  const sheetKey = i.settings.url || `integration:${i.id}`;
+  if (!lead) {
+    const payload = { externalId: `test-${i.id}-${Date.now()}`, source: 'test', platform: 'other', stage: 'new' };
+    await sales.logAttempt(project.id, payload, null, { sheetKey, status: 'error', error: 'В таблице нет лидов для тестовой отправки' });
+    return bad(res, `В таблице нет лидов для тестовой отправки${rows.meta ? ` (без даты: ${rows.meta.badDate || 0}, спам/дубли: ${rows.meta.junk || 0}, использовано: ${rows.meta.used || 0})` : ''}`);
+  }
+  const payload = sales.leadPayload(lead, { project, sheetKey, rowNo: 1 });
   try {
     const result = await sales.pushLead(payload);
     const status = result.ok ? (result.status === 201 ? 'created' : 'updated') : 'error';
-    await sales.logAttempt(project.id, payload, result, { sheetKey: i.settings.url || `integration:${i.id}`, status, error: result.ok ? null : (result.body && (result.body.message || result.body.error)) || `HTTP ${result.status}` });
+    await sales.logAttempt(project.id, payload, result, { sheetKey, status, error: result.ok ? null : (result.body && (result.body.message || result.body.error)) || `HTTP ${result.status}` });
     if (!result.ok) return res.status(502).json({ ok: false, message: (result.body && (result.body.message || result.body.error)) || `HTTP ${result.status}`, result, payload });
     res.json({ ok: true, result, payload });
   } catch (err) {
-    await sales.logAttempt(project.id, payload, null, { sheetKey: i.settings.url || `integration:${i.id}`, error: err.message });
+    await sales.logAttempt(project.id, payload, null, { sheetKey, error: err.message });
     res.status(502).json({ ok: false, message: err.message, payload });
   }
 }));
@@ -528,7 +533,11 @@ r.put(`${P}/sheets`, loadProject, wrap(async (req, res) => {
     if (typeof fieldMap === 'string') {
       try { fieldMap = JSON.parse(fieldMap); } catch (e) { fieldMap = {}; }
     }
-    const settingsObj = { url, role, default_platform: def, rate: rate || '', vat: vat || '', all_sheets: !!b[role].all_sheets, field_map: fieldMap };
+    let leadDefaults = b[role].lead_defaults || {};
+    if (typeof leadDefaults === 'string') {
+      try { leadDefaults = JSON.parse(leadDefaults); } catch (e) { leadDefaults = {}; }
+    }
+    const settingsObj = { url, role, default_platform: def, rate: rate || '', vat: vat || '', all_sheets: !!b[role].all_sheets, field_map: fieldMap, lead_defaults: leadDefaults };
     let id;
     if (cur) {
       await db.q("UPDATE integrations SET settings=$2, enabled=true, status='never' WHERE id=$1 AND $3::text IS NOT NULL", [cur.id, settingsObj, url]);

@@ -170,10 +170,11 @@ function hashLeadId(seed) {
 function toLeadPayload(row, col, head, platform, fallback, settings, rowNo) {
   const get = (f) => (col[f] !== undefined ? row[col[f]] : '');
   const used = new Set(Object.values(col).filter((i) => i !== undefined));
+  const defaults = parseFieldMap(settings.lead_defaults);
   const platformLabel = (platform || fallback || 'other');
   const slug = (v) => String(v || '').toLowerCase().trim().replace(/[^a-z0-9а-яё]+/gi, '_').replace(/^_+|_+$/g, '');
-  const sourceText = String(get('channel') || get('source') || platformLabel || '').trim();
-  const platformText = String(get('platform') || sourceText || platformLabel || fallback || '').trim();
+  const sourceText = String(get('channel') || get('source') || defaults.source || platformLabel || '').trim();
+  const platformText = String(get('platform') || defaults.platform || sourceText || platformLabel || fallback || '').trim();
   const utm = {};
   ['source', 'medium', 'campaign', 'content', 'term'].forEach((k) => {
     const v = get(`utm_${k}`) || get(`utm${k}`);
@@ -194,16 +195,16 @@ function toLeadPayload(row, col, head, platform, fallback, settings, rowNo) {
   });
   return {
     externalId: String(get('externalId') || hashLeadId(`${settings._sheetKey || ''}|${rowNo}`)),
-    company: String(get('company') || '').trim() || undefined,
+    company: String(get('company') || defaults.company || '').trim() || undefined,
     contact: String(get('contact') || '').trim() || undefined,
     email: String(get('email') || '').trim() || undefined,
     phone: String(get('phone') || '').trim() || undefined,
     source: sourceText || undefined,
     platform: slug(platformText) || slug(sourceText) || slug(platformLabel) || 'other',
-    stage: String(get('stage') || 'new').trim() || 'new',
+    stage: String(get('stage') || defaults.stage || 'new').trim() || 'new',
     value: String(get('value') || '').trim() ? parseNumber(get('value')) : undefined,
-    nextAction: String(get('nextAction') || '').trim() || undefined,
-    nextActionAt: parseDate(get('nextActionAt')) || undefined,
+    nextAction: String(get('nextAction') || defaults.nextAction || '').trim() || undefined,
+    nextActionAt: parseDate(get('nextActionAt') || defaults.nextActionAt) || undefined,
     ...(Object.keys(utm).length ? { utm } : {}),
     ...(Object.keys(meta).length ? { meta } : {}),
   };

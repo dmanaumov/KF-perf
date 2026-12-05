@@ -57,6 +57,10 @@
   }
 }
 
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .set-pill { background: rgba(95, 196, 184, .14); color: #a9eee5; }
+}
+
 * { box-sizing: border-box; }
 html, body { margin: 0; }
 body {
@@ -193,6 +197,7 @@ h3 { font-size: 15px; font-weight: 700; }
 .chip.bad { background: var(--bad-soft); border-color: transparent; color: var(--bad); }
 .chip.accent { background: var(--accent-soft); border-color: transparent; color: var(--accent); }
 .svc { font-size: 11px; padding: 2px 8px; }
+.set-pill { background: rgba(0, 70, 67, .10); border-color: transparent; color: var(--kf-green); }
 
 /* ---------- tables ---------- */
 .table-wrap { overflow-x: auto; margin: 0 -20px; padding: 0 20px; }

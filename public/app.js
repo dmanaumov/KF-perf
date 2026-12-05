@@ -1103,6 +1103,14 @@
       ['adset_id', 'adset_id'],
       ['form_id', 'form_id'],
     ];
+    const LEAD_DEFAULT_FIELDS = [
+      ['company', 'Компания'],
+      ['source', 'Источник'],
+      ['platform', 'Платформа'],
+      ['stage', 'Стадия'],
+      ['nextAction', 'Следующее действие'],
+      ['nextActionAt', 'Дата следующего действия'],
+    ];
     const st = (x) => {
       if (!x) return '<span class="faint">не подключена</span>';
       if (x.status === 'error') return `<span class="chip bad">ошибка</span> <span class="err" style="color:var(--bad);font-size:12.5px">${esc(x.last_error || '')}</span>`;
@@ -1113,6 +1121,7 @@
     const leadMapModal = async () => {
       try {
         const prev = d.leads && d.leads.field_map ? d.leads.field_map : {};
+        const prevDefaults = d.leads && d.leads.lead_defaults ? d.leads.lead_defaults : {};
         const preview = await get(`/projects/${p.id}/sheets/preview?role=leads`);
         const headers = (preview.headers || []).filter(Boolean);
         const optHeader = (v) => `<option value="${esc(v)}">${esc(v)}</option>`;
@@ -1123,9 +1132,11 @@
             ${headers.map(optHeader).join('')}
           </select></td>
         </tr>`).join('');
+        const defaultsHtml = LEAD_DEFAULT_FIELDS.map(([field, label]) => `<label class="f">${esc(label)}<input class="inp" data-default="${field}" placeholder="необязательно"></label>`).join('');
         modal('Конструктор полей таблицы лидов', `
           <p class="muted" style="margin-top:0">Сопоставьте колонку таблицы с сущностью. Всё, что не сопоставлено, уйдёт в <code>meta</code>.</p>
           <div class="table-wrap"><table class="t"><thead><tr><th>Сущность</th><th>Колонка</th></tr></thead><tbody>${rows}</tbody></table></div>
+          <div class="card mt" style="padding:14px"><h3 style="margin-top:0">Фиксированные значения</h3><p class="muted" style="margin:6px 0 12px">Эти поля будут подставляться в каждый лид, если в таблице они не указаны отдельной колонкой.</p><div class="grid g-21">${defaultsHtml}</div></div>
           <div class="modal-foot"><button class="btn primary" id="fm-save">Сохранить сопоставление</button></div>`, {
           wide: true,
           onMount: (el, close) => {
@@ -1134,16 +1145,25 @@
               $$('select[data-field]', el).forEach((s) => {
                 if (s.value) map[s.dataset.field] = s.value;
               });
+              const defaults = {};
+              $$('input[data-default]', el).forEach((i) => {
+                const v = String(i.value || '').trim();
+                if (v) defaults[i.dataset.default] = v;
+              });
               const inp = $(`input[name="leads_field_map"]`, box);
               if (inp) inp.value = JSON.stringify(map);
+              const dinp = $(`input[name="leads_lead_defaults"]`, box);
+              if (dinp) dinp.value = JSON.stringify(defaults);
               d.leads = d.leads || {};
               d.leads.field_map = map;
+              d.leads.lead_defaults = defaults;
               const cnt = $('#leads-map-count', box);
               if (cnt) cnt.textContent = `${Object.keys(map).length} полей`;
               toast('Сопоставление полей обновлено — нажмите «Сохранить и загрузить»');
               close();
             };
             $$('select[data-field]', el).forEach((s) => { if (prev[s.dataset.field]) s.value = prev[s.dataset.field]; });
+            $$('input[data-default]', el).forEach((i) => { if (prevDefaults[i.dataset.default]) i.value = prevDefaults[i.dataset.default]; });
           },
         });
       } catch (e) { fail(e); }
@@ -1155,6 +1175,7 @@
         <div class="stack" style="gap:6px">
           <textarea class="inp sheet-urls" name="${role}_url" rows="${Math.max(1, (x ? x.url.split('\n').length : 1))}" placeholder="https://docs.google.com/spreadsheets/d/… (несколько листов или таблиц — по одной ссылке в строке)">${esc(x ? x.url : '')}</textarea>
           <input type="hidden" name="${role}_field_map" value="${esc(JSON.stringify(x && x.field_map ? x.field_map : {}))}">
+          <input type="hidden" name="${role}_lead_defaults" value="${esc(JSON.stringify(x && x.lead_defaults ? x.lead_defaults : {}))}">
           <div class="row" style="gap:14px">
             <label class="checkline" style="font-size:12.5px"><input type="checkbox" name="${role}_all" ${x && x.all_sheets ? 'checked' : ''}>все листы таблицы</label>
             <label class="checkline" style="font-size:12.5px">курс валюты ×<input class="inp" name="${role}_rate" value="${esc(x ? x.rate : '')}" placeholder="1" style="width:80px;padding:4px 8px" inputmode="decimal"></label>
@@ -1207,7 +1228,7 @@
         const r = await post(`/projects/${p.id}/sheets/test-lead-push`, { role: 'leads' });
         toast(`Тестовая отправка: ${r.result && r.result.status === 201 ? 'создан' : 'обновлён'} лид`);
         await loadLeadLog();
-      } catch (e) { fail(e); } finally { btn.disabled = false; btn.textContent = 'Тестовая отправка'; }
+      } catch (e) { fail(e); await loadLeadLog(); } finally { btn.disabled = false; btn.textContent = 'Тестовая отправка'; }
     };
     if ($('#lead-log-refresh', box)) $('#lead-log-refresh', box).onclick = loadLeadLog;
     $('#sheets-form', box).onsubmit = async (e) => {
@@ -1217,7 +1238,7 @@
       btn.disabled = true; btn.textContent = 'Загружаю…';
       try {
         const body = {};
-        ['leads', 'spend'].forEach((role) => { body[role] = { url: v[`${role}_url`], default_platform: v[`${role}_platform`], rate: v[`${role}_rate`], vat: v[`${role}_vat`], all_sheets: v[`${role}_all`], field_map: v[`${role}_field_map`] }; });
+        ['leads', 'spend'].forEach((role) => { body[role] = { url: v[`${role}_url`], default_platform: v[`${role}_platform`], rate: v[`${role}_rate`], vat: v[`${role}_vat`], all_sheets: v[`${role}_all`], field_map: v[`${role}_field_map`], lead_defaults: v[`${role}_lead_defaults`] }; });
         const r = await put(`/projects/${p.id}/sheets`, body);
         const msgs = Object.entries(r.results).map(([role, x]) => {
           const name = role === 'leads' ? 'Лиды' : 'Расходы';
