@@ -1131,7 +1131,10 @@
             <select class="inp" data-field="${field}" style="width:100%">
               <option value="">— не использовать —</option>
               ${field === 'date' ? '<option value="__now__">Текущее время</option>' : ''}
-              ${headers.map(optHeader).join('')}
+              ${(() => {
+                const extra = prev[field] && !headers.includes(prev[field]) ? [prev[field]] : [];
+                return [...headers, ...extra].filter((v, i, a) => a.indexOf(v) === i).map(optHeader).join('');
+              })()}
             </select>
             <input class="inp" data-value="${field}" placeholder="${field === 'date' ? 'или фиксированная дата' : 'или фиксированное значение'}" style="width:100%;margin-top:6px">
           </td>
@@ -1155,17 +1158,27 @@
                   else map[field] = v;
                 }
               });
-              const inp = $(`input[name="leads_field_map"]`, box);
-              if (inp) inp.value = JSON.stringify(map);
-              const dinp = $(`input[name="leads_lead_defaults"]`, box);
-              if (dinp) dinp.value = JSON.stringify(defaults);
-              d.leads = d.leads || {};
-              d.leads.field_map = map;
-              d.leads.lead_defaults = defaults;
-              const cnt = $('#leads-map-count', box);
-              if (cnt) cnt.textContent = `${Object.keys(map).length + Object.keys(defaults).length} полей`;
-              toast('Сопоставление полей обновлено — нажмите «Сохранить и загрузить»');
-              close();
+              $('#fm-save', el).disabled = true;
+              $('#fm-save', el).textContent = 'Сохраняю…';
+              post(`/projects/${p.id}/sheets/mapping`, { role: 'leads', field_map: map, lead_defaults: defaults })
+                .then((r) => {
+                  const inp = $(`input[name="leads_field_map"]`, box);
+                  if (inp) inp.value = JSON.stringify(r.field_map || map);
+                  const dinp = $(`input[name="leads_lead_defaults"]`, box);
+                  if (dinp) dinp.value = JSON.stringify(r.lead_defaults || defaults);
+                  d.leads = d.leads || {};
+                  d.leads.field_map = r.field_map || map;
+                  d.leads.lead_defaults = r.lead_defaults || defaults;
+                  const cnt = $('#leads-map-count', box);
+                  if (cnt) cnt.textContent = `${Object.keys(d.leads.field_map || {}).length + Object.keys(d.leads.lead_defaults || {}).length} полей`;
+                  toast('Сопоставление сохранено');
+                  close();
+                })
+                .catch(fail)
+                .finally(() => {
+                  $('#fm-save', el).disabled = false;
+                  $('#fm-save', el).textContent = 'Сохранить сопоставление';
+                });
             };
             $$('select[data-field]', el).forEach((s) => {
               const field = s.dataset.field;
@@ -1224,7 +1237,15 @@
           ${list.map((x) => {
             const dbg = x.response && (x.response.debug || (x.response.body && x.response.body.debug));
             const msg = x.error || (x.response && (x.response.message || x.response.error || (x.response.body && (x.response.body.message || x.response.body.error)) || '')) || '';
-            const details = dbg ? `leadCount=${dbg.leadCount ?? '—'}, badDate=${dbg.meta ? dbg.meta.badDate ?? '—' : '—'}, used=${dbg.meta ? dbg.meta.used ?? '—' : '—'}` : '';
+            const details = dbg ? [
+              `leadCount=${dbg.leadCount ?? '—'}`,
+              `read=${dbg.meta ? dbg.meta.read ?? '—' : '—'}`,
+              `used=${dbg.meta ? dbg.meta.used ?? '—' : '—'}`,
+              `badDate=${dbg.meta ? dbg.meta.badDate ?? '—' : '—'}`,
+              `junk=${dbg.meta ? dbg.meta.junk ?? '—' : '—'}`,
+              `fields=${Object.keys(dbg.fieldMap || {}).join(',') || '—'}`,
+              `defaults=${Object.keys(dbg.leadDefaults || {}).join(',') || '—'}`,
+            ].join(' · ') : '';
             return `<tr>
               <td class="nowrap faint">${F.dateTime(x.created_at)}</td>
               <td><span class="chip ${x.status === 'error' ? 'bad' : x.status === 'created' ? 'good' : 'accent'}">${esc(x.status)}</span></td>

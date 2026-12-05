@@ -450,6 +450,14 @@ r.post(`${I}/manual`, loadProject, wrap(loadIntegration), wrap(async (req, res) 
 // Отдельный блок в «Каналах и данных»: две ссылки. Под капотом — подключения
 // platform='gsheet' с settings.role = leads | spend.
 const SHEET_ROLES = ['leads', 'spend'];
+function objOrEmpty(v) {
+  if (!v) return {};
+  if (typeof v === 'object' && !Array.isArray(v)) return v;
+  if (typeof v === 'string') {
+    try { const p = JSON.parse(v); return p && typeof p === 'object' && !Array.isArray(p) ? p : {}; } catch (e) { return {}; }
+  }
+  return {};
+}
 async function projectSheets(pid) {
   const list = await db.all(
     `SELECT i.*, (SELECT count(*)::int FROM stats_daily s WHERE s.integration_id=i.id) AS rows_count,
@@ -459,7 +467,7 @@ async function projectSheets(pid) {
   const out = {};
   for (const role of SHEET_ROLES) {
     const i = list.find((x) => (x.settings || {}).role === role);
-    out[role] = i ? { id: i.id, url: i.settings.url || '', default_platform: i.settings.default_platform || 'other', rate: i.settings.rate || '', vat: i.settings.vat || '', all_sheets: String(i.settings.all_sheets) === 'true', field_map: i.settings.field_map || {}, lead_defaults: i.settings.lead_defaults || {}, status: i.status, last_sync_at: i.last_sync_at, last_error: i.last_error, rows: i.rows_count, first_date: i.first_date, last_date: i.last_date } : null;
+    out[role] = i ? { id: i.id, url: i.settings.url || '', default_platform: i.settings.default_platform || 'other', rate: i.settings.rate || '', vat: i.settings.vat || '', all_sheets: String(i.settings.all_sheets) === 'true', field_map: objOrEmpty(i.settings.field_map), lead_defaults: objOrEmpty(i.settings.lead_defaults), status: i.status, last_sync_at: i.last_sync_at, last_error: i.last_error, rows: i.rows_count, first_date: i.first_date, last_date: i.last_date } : null;
   }
   return out;
 }
@@ -483,6 +491,28 @@ r.get(`${P}/sheets/preview`, loadProject, wrap(async (req, res) => {
   });
 }));
 
+r.put(`${P}/sheets/mapping`, loadProject, wrap(async (req, res) => {
+  const b = req.body || {};
+  const role = b.role === 'spend' ? 'spend' : 'leads';
+  const i = await db.one("SELECT * FROM integrations WHERE project_id=$1 AND platform='gsheet' AND settings->>'role'=$2", [req.project.id, role]);
+  if (!i) return bad(res, 'Таблица не подключена');
+  let fieldMap = b.field_map;
+  if (typeof fieldMap === 'string') {
+    try { fieldMap = fieldMap.trim() ? JSON.parse(fieldMap) : {}; } catch (e) { fieldMap = {}; }
+  }
+  let leadDefaults = b.lead_defaults;
+  if (typeof leadDefaults === 'string') {
+    try { leadDefaults = leadDefaults.trim() ? JSON.parse(leadDefaults) : {}; } catch (e) { leadDefaults = {}; }
+  }
+  const settingsObj = {
+    ...(i.settings || {}),
+    field_map: (fieldMap && typeof fieldMap === 'object' && !Array.isArray(fieldMap)) ? fieldMap : {},
+    lead_defaults: (leadDefaults && typeof leadDefaults === 'object' && !Array.isArray(leadDefaults)) ? leadDefaults : {},
+  };
+  await db.q('UPDATE integrations SET settings=$2, enabled=true, status=\'never\' WHERE id=$1', [i.id, settingsObj]);
+  res.json({ ok: true, field_map: settingsObj.field_map, lead_defaults: settingsObj.lead_defaults });
+}));
+
 r.post(`${P}/sheets/test-lead-push`, loadProject, wrap(async (req, res) => {
   const role = req.body && req.body.role === 'spend' ? 'spend' : 'leads';
   const i = await db.one("SELECT * FROM integrations WHERE project_id=$1 AND platform='gsheet' AND settings->>'role'=$2", [req.project.id, role]);
@@ -503,7 +533,8 @@ r.post(`${P}/sheets/test-lead-push`, loadProject, wrap(async (req, res) => {
   if (!lead) {
     const payload = { externalId: `test-${i.id}-${Date.now()}`, source: 'test', platform: 'other', stage: 'new' };
     const message = `В таблице нет лидов для тестовой отправки (без даты: ${rows.meta ? rows.meta.badDate || 0 : 0}, спам/дубли: ${rows.meta ? rows.meta.junk || 0 : 0}, использовано: ${rows.meta ? rows.meta.used || 0 : 0})`;
-    await sales.logAttempt(project.id, payload, { ok: false, status: 422, body: { message }, debug }, { sheetKey, status: 'error', error: message });
+    const body = { message, debug };
+    await sales.logAttempt(project.id, payload, { ok: false, status: 422, body }, { sheetKey, status: 'error', error: message });
     return res.status(422).json({ ok: false, message, debug, payload });
   }
   const payload = sales.leadPayload(lead, { project, sheetKey, rowNo: 1 });
@@ -511,11 +542,12 @@ r.post(`${P}/sheets/test-lead-push`, loadProject, wrap(async (req, res) => {
   try {
     const result = await sales.pushLead(payload);
     const status = result.ok ? (result.status === 201 ? 'created' : 'updated') : 'error';
-    await sales.logAttempt(project.id, payload, { ...result, debug }, { sheetKey, status, error: result.ok ? null : (result.body && (result.body.message || result.body.error)) || `HTTP ${result.status}` });
+    const logged = { ...result, body: result.body ? { ...result.body, debug } : { debug } };
+    await sales.logAttempt(project.id, payload, logged, { sheetKey, status, error: result.ok ? null : (result.body && (result.body.message || result.body.error)) || `HTTP ${result.status}` });
     if (!result.ok) return res.status(502).json({ ok: false, message: (result.body && (result.body.message || result.body.error)) || `HTTP ${result.status}`, result, payload, debug });
     res.json({ ok: true, result, payload, debug });
   } catch (err) {
-    await sales.logAttempt(project.id, payload, { ok: false, status: 500, body: { message: err.message }, debug }, { sheetKey, error: err.message });
+    await sales.logAttempt(project.id, payload, { ok: false, status: 500, body: { message: err.message, debug } }, { sheetKey, error: err.message });
     res.status(502).json({ ok: false, message: err.message, payload, debug });
   }
 }));
@@ -544,13 +576,15 @@ r.put(`${P}/sheets`, loadProject, wrap(async (req, res) => {
       try { fieldMap = fieldMap.trim() ? JSON.parse(fieldMap) : undefined; } catch (e) { fieldMap = undefined; }
     }
     if (!fieldMap && cur && cur.settings && cur.settings.field_map) fieldMap = cur.settings.field_map;
-    fieldMap = fieldMap || {};
+    fieldMap = objOrEmpty(fieldMap);
     let leadDefaults = b[role].lead_defaults;
     if (typeof leadDefaults === 'string') {
       try { leadDefaults = leadDefaults.trim() ? JSON.parse(leadDefaults) : undefined; } catch (e) { leadDefaults = undefined; }
     }
     if (!leadDefaults && cur && cur.settings && cur.settings.lead_defaults) leadDefaults = cur.settings.lead_defaults;
-    leadDefaults = leadDefaults || {};
+    leadDefaults = objOrEmpty(leadDefaults);
+    if (!Object.keys(fieldMap).length && cur && cur.settings && cur.settings.field_map) fieldMap = objOrEmpty(cur.settings.field_map);
+    if (!Object.keys(leadDefaults).length && cur && cur.settings && cur.settings.lead_defaults) leadDefaults = objOrEmpty(cur.settings.lead_defaults);
     const settingsObj = { url, role, default_platform: def, rate: rate || '', vat: vat || '', all_sheets: !!b[role].all_sheets, field_map: fieldMap, lead_defaults: leadDefaults };
     let id;
     if (cur) {
