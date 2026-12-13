@@ -34,6 +34,70 @@
   }
   const fail = (e) => toast(e.message || String(e), true);
 
+  function showKoteMotivation() {
+    if ($('.kote-motivation-backdrop')) return;
+    const messages = window.KF_KOTE_MESSAGES || ['Крутые результаты даются только крутой команде. Ты — важная её часть.'];
+    const readGreetingState = (key) => { try { return sessionStorage.getItem(key); } catch (e) { return null; } };
+    const saveGreetingState = (key, value) => { try { sessionStorage.setItem(key, value); } catch (e) { /* private mode */ } };
+    const pickMessage = () => {
+      const last = readGreetingState('kf-kote-last-message');
+      const options = messages.length > 1 ? messages.filter((x) => x !== last) : messages;
+      const next = options[Math.floor(Math.random() * options.length)] || messages[0];
+      saveGreetingState('kf-kote-last-message', next);
+      return next;
+    };
+    const overlay = document.createElement('div');
+    overlay.className = 'kote-motivation-backdrop';
+    overlay.innerHTML = `<section class="kote-motivation" role="dialog" aria-modal="true" aria-labelledby="kote-title">
+      <button type="button" class="kote-motivation-close" aria-label="Закрыть">×</button>
+      <div class="kote-motivation-art">
+        <span class="kote-motivation-tag">КОТЭ · PERFORMANCE</span>
+        <img src="/kote-performance-logo.png" alt="КОТЭ с мегафоном — маскот рекламы и продвижения">
+        <span class="kote-motivation-stamp">ИДЕИ → РОСТ</span>
+      </div>
+      <div class="kote-motivation-copy">
+        <span class="kote-motivation-eyebrow">ТВОЯ КОМАНДА НА ТВОЕЙ СТОРОНЕ</span>
+        <h2 id="kote-title">Двигаем хорошее<br>вместе.</h2>
+        <p id="kote-message-text">${esc(pickMessage())}</p>
+        <div class="kote-motivation-line">Реклама <i>•</i> стратегия <i>•</i> рост</div>
+        <div class="kote-motivation-actions">
+          <button type="button" class="btn primary" id="kote-another">Ещё одна фраза ✨</button>
+          <button type="button" class="btn ghost" id="kote-done">Вперёд!</button>
+        </div>
+      </div>
+    </section>`;
+    const previousOverflow = document.body.style.overflow;
+    const close = () => {
+      overlay.remove();
+      document.body.style.overflow = previousOverflow;
+      document.removeEventListener('keydown', onKey);
+    };
+    const onKey = (event) => { if (event.key === 'Escape') close(); };
+    overlay.addEventListener('mousedown', (event) => { if (event.target === overlay) close(); });
+    $('.kote-motivation-close', overlay).onclick = close;
+    $('#kote-done', overlay).onclick = close;
+    $('#kote-another', overlay).onclick = () => { $('#kote-message-text', overlay).textContent = pickMessage(); };
+    document.addEventListener('keydown', onKey);
+    document.body.style.overflow = 'hidden';
+    document.body.appendChild(overlay);
+    $('.kote-motivation-close', overlay).focus();
+  }
+
+  function maybeShowKoteWelcome({ explicitLogin = false, userId = '' } = {}) {
+    const day = new Date().toISOString().slice(0, 10);
+    const key = `kf-kote-welcome:${userId}:${day}`;
+    if (explicitLogin) {
+      try { sessionStorage.setItem(key, '1'); } catch (e) { /* private mode */ }
+      if (Math.random() < 0.78) window.setTimeout(showKoteMotivation, 450);
+      return;
+    }
+    try {
+      if (sessionStorage.getItem(key)) return;
+      sessionStorage.setItem(key, '1');
+    } catch (e) { /* private mode: use one random welcome on this load */ }
+    if (Math.random() < 0.48) window.setTimeout(showKoteMotivation, 650);
+  }
+
   function modal(title, body, { wide, onMount } = {}) {
     const bg = document.createElement('div');
     bg.className = 'modal-bg';
@@ -115,7 +179,7 @@
   function renderLogin() {
     app.innerHTML = `
       <div class="login"><div class="login-card">
-        <div class="brand" style="padding:0"><div class="brand-mark">КФ</div><div class="brand-name" style="color:#fff">КонтентФерма<small>Performance</small></div></div>
+        <div class="brand" style="padding:0"><button type="button" class="login-kote" aria-label="Открыть мотивирующее сообщение от КОТЭ"><img src="/kote-performance-logo.png" alt=""></button><div class="brand-name" style="color:#fff">КонтентФерма<small>Реклама · продвижение</small></div></div>
         <h1>Продвижение под контролем</h1>
         <p>Реклама, SEO и GEO всех проектов — бюджеты, результаты и задачи в одном месте.</p>
         <form class="card form" id="lf">
@@ -132,8 +196,10 @@
         const r = await post('/login', formData(e.target));
         S.me = r.user;
         await boot();
+        maybeShowKoteWelcome({ explicitLogin: true, userId: S.me.id });
       } catch (err) { $('#lerr').textContent = err.message; }
     };
+    $('.login-kote').onclick = showKoteMotivation;
   }
 
   // ---------- shell ----------
@@ -141,13 +207,13 @@
 
   function shell() {
     app.innerHTML = `
-      <div class="mobile-bar"><button id="mnav" aria-label="Открыть меню">☰</button><img class="mobile-kote" src="/kote-performance-logo.png" alt=""><span class="mobile-brand"><b>КонтентФерма</b><small>Реклама · продвижение</small></span></div>
+      <div class="mobile-bar"><button id="mnav" aria-label="Открыть меню">☰</button><button type="button" class="mobile-kote" aria-label="Открыть КОТЭ и получить поддержку"><img src="/kote-performance-logo.png" alt=""></button><span class="mobile-brand"><b>КонтентФерма</b><small>Реклама · продвижение</small></span></div>
       <div class="app">
         <aside class="sidebar" id="sb">
           <div class="brand">
-            <div class="brand-mark" title="КОТЭ — маскот рекламы и продвижения">
+            <button type="button" class="brand-mark" title="Нажми — КОТЭ поделится поддержкой" aria-label="Открыть мотивирующее сообщение от КОТЭ">
               <img src="/kote-performance-logo.png" alt="КОТЭ — реклама и продвижение">
-            </div>
+            </button>
             <div class="brand-name">КонтентФерма<small>Реклама · продвижение</small></div>
           </div>
           <a class="nav-item" href="#/" data-nav="home">${icon('home')}Обзор</a>
@@ -167,6 +233,8 @@
       </div>`;
     $('#logout').onclick = async () => { await post('/logout'); S.me = null; renderLogin(); };
     $('#mnav').onclick = () => $('#sb').classList.toggle('open');
+    $('.brand-mark').onclick = showKoteMotivation;
+    $('.mobile-kote').onclick = showKoteMotivation;
     if ($('#addp')) $('#addp').onclick = () => projectModal();
     renderNavProjects();
   }
@@ -1847,5 +1915,8 @@
   setInterval(() => {
     if (S.me && !document.hidden) loadChatList().catch(() => {});
   }, 60000);
-  get('/me').then((r) => { S.me = r.user; return boot(); }).catch(() => renderLogin());
+  get('/me')
+    .then((r) => { S.me = r.user; return boot(); })
+    .then(() => maybeShowKoteWelcome({ userId: S.me && S.me.id }))
+    .catch(() => renderLogin());
 })();

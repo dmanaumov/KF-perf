@@ -101,11 +101,15 @@ h3 { font-size: 15px; font-weight: 700; }
 .brand-mark {
   width: 48px; height: 48px; border-radius: 15px; background: linear-gradient(145deg, #fff2ed, #ffd8ce);
   display: grid; place-items: center; position: relative; overflow: hidden; flex: none;
-  border: 1px solid rgba(255, 95, 96, .24); box-shadow: 0 4px 12px rgba(255, 95, 96, .12);
+  padding: 0; border: 1px solid rgba(255, 95, 96, .24); box-shadow: 0 4px 12px rgba(255, 95, 96, .12);
+  cursor: pointer; appearance: none; transition: transform .18s, box-shadow .18s;
 }
+.brand-mark:hover { transform: translateY(-2px); box-shadow: 0 7px 18px rgba(255, 95, 96, .22); }
 .brand-mark img { width: 100%; height: 100%; object-fit: contain; }
 .brand-name { font-weight: 800; font-size: 15px; line-height: 1.15; }
 .brand-name small { display: block; margin-top: 3px; font-weight: 700; font-size: 10px; letter-spacing: .065em; text-transform: uppercase; color: rgba(255, 255, 255, .72); }
+.login-kote { width: 48px; height: 48px; flex: none; display: grid; place-items: center; overflow: hidden; padding: 0; border: 1px solid rgba(255, 95, 96, .24); border-radius: 15px; background: linear-gradient(145deg, #fff2ed, #ffd8ce); cursor: pointer; }
+.login-kote img { width: 100%; height: 100%; object-fit: contain; }
 .nav-item {
   display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 999px;
   color: rgba(255, 255, 255, .82); text-decoration: none; font-weight: 600; cursor: pointer;
@@ -439,11 +443,12 @@ pre.code { padding: 10px 12px; white-space: pre-wrap; margin: 0; }
   .sidebar { position: fixed; inset: 0 auto 0 0; width: 270px; z-index: 40; transform: translateX(-100%); transition: transform .2s; }
   .sidebar.open { transform: none; box-shadow: 0 0 0 100vmax rgba(0, 0, 0, .35); }
   .mobile-bar { display: flex; align-items: center; gap: 9px; padding: 10px 16px; background: var(--kf-green); color: #fff; position: sticky; top: 0; z-index: 30; }
-  .mobile-bar button { background: rgba(255, 255, 255, .12); border: 0; color: #fff; border-radius: 10px; padding: 7px 10px; font-weight: 700; }
-  .mobile-kote { width: 34px; height: 34px; flex: none; object-fit: contain; border-radius: 11px; background: #ffe4dc; }
-  .mobile-brand { min-width: 0; display: flex; flex-direction: column; line-height: 1.1; }
+.mobile-bar button { background: rgba(255, 255, 255, .12); border: 0; color: #fff; border-radius: 10px; padding: 7px 10px; font-weight: 700; }
+.mobile-bar .mobile-kote { width: 36px; height: 36px; flex: none; display: grid; place-items: center; overflow: hidden; padding: 0; border: 1px solid rgba(255,255,255,.24); border-radius: 11px; background: #ffe4dc; cursor: pointer; }
+.mobile-kote img { width: 100%; height: 100%; object-fit: contain; }
+.mobile-brand { min-width: 0; display: flex; flex-direction: column; line-height: 1.1; }
   .mobile-brand b { font-size: 13px; }
-  .mobile-brand small { margin-top: 3px; font-size: 9px; letter-spacing: .06em; text-transform: uppercase; color: rgba(255,255,255,.72); }
+.mobile-brand small { margin-top: 3px; font-size: 9px; letter-spacing: .06em; text-transform: uppercase; color: rgba(255,255,255,.72); }
   .main { padding: 18px 16px 50px; }
   .g-3, .g-2 { grid-template-columns: minmax(0, 1fr); }
   .form .two, .form .three { grid-template-columns: 1fr; }
@@ -527,3 +532,71 @@ textarea.inp.sheet-urls { min-height: 42px; resize: vertical; font-size: 13px; }
 .pay-form { display: grid; grid-template-columns: 150px 150px 170px 1fr auto; gap: 10px; align-items: end; }
 .pay-form .btn { height: 40px; }
 @media (max-width: 860px) { .pay-form { grid-template-columns: 1fr 1fr; } .pay-form .btn { grid-column: 1 / -1; } }
+
+/* ---------- КОТЭ: мотивационный попап ---------- */
+.kote-motivation-backdrop {
+  position: fixed; inset: 0; z-index: 1000; display: grid; place-items: center; padding: 3vh 2vw;
+  background: rgba(0, 24, 23, .78); backdrop-filter: blur(9px);
+  animation: kote-backdrop-in .22s ease-out;
+}
+.kote-motivation {
+  position: relative; display: grid; grid-template-columns: minmax(0, .92fr) minmax(0, 1.08fr);
+  width: min(1220px, 96vw); height: min(850px, 94vh); min-height: 520px; overflow: hidden;
+  border: 1px solid rgba(255,255,255,.58); border-radius: 30px; background: var(--surface);
+  box-shadow: 0 28px 100px rgba(0, 20, 18, .38); animation: kote-card-in .3s cubic-bezier(.2,.8,.2,1);
+}
+.kote-motivation-close {
+  position: absolute; z-index: 2; top: 16px; right: 16px; width: 42px; height: 42px; display: grid; place-items: center;
+  border: 1px solid var(--line); border-radius: 50%; color: var(--ink-2); background: rgba(255,255,255,.88);
+  font-size: 25px; line-height: 1; cursor: pointer;
+}
+.kote-motivation-close:hover { color: var(--kf-green); background: #fff; transform: rotate(90deg); transition: transform .2s; }
+.kote-motivation-art {
+  position: relative; min-width: 0; overflow: hidden; display: flex; align-items: center; justify-content: center;
+  padding: 44px 18px 30px; background:
+    radial-gradient(circle at 50% 45%, rgba(95,196,184,.22), transparent 48%),
+    linear-gradient(145deg, #003940, #004643 62%, #075854);
+}
+.kote-motivation-art::before, .kote-motivation-art::after {
+  content: ''; position: absolute; width: 240px; height: 240px; border: 1px solid rgba(255,255,255,.1); border-radius: 50%;
+}
+.kote-motivation-art::before { left: -105px; bottom: -85px; }
+.kote-motivation-art::after { right: -150px; top: -120px; width: 360px; height: 360px; }
+.kote-motivation-art img { position: relative; z-index: 1; width: 100%; height: 100%; max-height: 680px; object-fit: contain; filter: drop-shadow(0 22px 20px rgba(0,0,0,.2)); }
+.kote-motivation-tag, .kote-motivation-stamp { position: absolute; z-index: 1; border: 1px solid rgba(255,255,255,.2); border-radius: 999px; color: rgba(255,255,255,.84); background: rgba(255,255,255,.09); backdrop-filter: blur(8px); }
+.kote-motivation-tag { top: 22px; left: 22px; padding: 8px 13px; font-size: 10px; font-weight: 800; letter-spacing: .12em; }
+.kote-motivation-stamp { right: 22px; bottom: 22px; padding: 9px 14px; color: #fff0c4; font-size: 10px; font-weight: 900; letter-spacing: .14em; transform: rotate(-5deg); }
+.kote-motivation-copy {
+  display: flex; flex-direction: column; justify-content: center; align-items: flex-start; min-width: 0;
+  padding: clamp(36px, 6vw, 82px); background:
+    radial-gradient(circle at 100% 0, rgba(255,95,96,.08), transparent 32%),
+    var(--surface);
+}
+.kote-motivation-eyebrow { color: var(--kf-coral-ink); font-size: 10px; font-weight: 900; letter-spacing: .17em; }
+.kote-motivation-copy h2 { margin: 20px 0 24px; color: var(--kf-green); font-size: clamp(34px, 5.3vw, 70px); line-height: 1.03; letter-spacing: -.055em; }
+.kote-motivation-copy p { min-height: 112px; max-width: 540px; margin: 0; color: var(--ink); font-size: clamp(21px, 2.5vw, 32px); font-weight: 700; line-height: 1.32; letter-spacing: -.025em; }
+.kote-motivation-line { display: flex; gap: 9px; margin-top: 28px; color: var(--ink-3); font-size: 11px; font-weight: 800; letter-spacing: .12em; text-transform: uppercase; }
+.kote-motivation-line i { color: var(--kf-coral); font-style: normal; }
+.kote-motivation-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 36px; }
+.kote-motivation-actions .btn { min-height: 46px; padding-inline: 20px; }
+@keyframes kote-backdrop-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes kote-card-in { from { opacity: 0; transform: translateY(14px) scale(.985); } to { opacity: 1; transform: none; } }
+@media (max-width: 700px) {
+  .kote-motivation-backdrop { padding: 7px; }
+  .kote-motivation { width: 100%; height: calc(100dvh - 14px); min-height: 0; grid-template-columns: 1fr; grid-template-rows: minmax(0, .82fr) minmax(0, 1.18fr); border-radius: 23px; }
+  .kote-motivation-art { padding: 34px 18px 4px; }
+  .kote-motivation-art img { max-height: none; width: auto; max-width: 78%; }
+  .kote-motivation-tag { top: 12px; left: 14px; padding: 6px 10px; font-size: 9px; }
+  .kote-motivation-stamp { right: 12px; bottom: 10px; padding: 6px 10px; font-size: 9px; }
+  .kote-motivation-close { top: 10px; right: 10px; width: 36px; height: 36px; }
+  .kote-motivation-copy { padding: 22px 24px max(22px, env(safe-area-inset-bottom)); justify-content: flex-start; }
+  .kote-motivation-eyebrow { font-size: 9px; }
+  .kote-motivation-copy h2 { margin: 10px 0 12px; font-size: clamp(30px, 9vw, 43px); }
+  .kote-motivation-copy p { min-height: 0; font-size: clamp(19px, 5.5vw, 25px); }
+  .kote-motivation-line { margin-top: 16px; font-size: 9px; }
+  .kote-motivation-actions { width: 100%; margin-top: auto; padding-top: 18px; }
+  .kote-motivation-actions .btn { flex: 1; justify-content: center; padding-inline: 12px; font-size: 12px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .kote-motivation-backdrop, .kote-motivation { animation: none; }
+}
