@@ -206,7 +206,12 @@ r.get(P, loadProject, wrap(async (req, res) => {
   const manager = req.project.manager_id ? await db.one('SELECT id, name FROM users WHERE id=$1', [req.project.manager_id]) : null;
   const sec = await db.one('SELECT secrets_enc FROM project_secrets WHERE project_id=$1', [req.project.id]);
   const hasSecrets = !!(sec && (() => { try { return secrets.decrypt(sec.secrets_enc).v; } catch (e) { return true; } })());
-  res.json({ ...req.project, members, manager, canManage: canManage(req.user), has_secrets: hasSecrets });
+  res.json({
+    ...req.project, members, manager,
+    canManage: canManage(req.user),
+    canManageClientLink: canManage(req.user) || req.project.manager_id === req.user.id,
+    has_secrets: hasSecrets,
+  });
 }));
 
 r.put(P, loadProject, wrap(async (req, res) => {
@@ -230,6 +235,7 @@ r.delete(P, loadProject, auth.requireRole('admin'), wrap(async (req, res) => {
 }));
 
 r.post(`${P}/client-link`, loadProject, wrap(async (req, res) => {
+  if (!canManage(req.user) && req.project.manager_id !== req.user.id) return bad(res, 'Управлять ссылкой клиента может руководитель или менеджер проекта', 403);
   const { action } = req.body || {};
   let token = req.project.client_token;
   if (action === 'regenerate' || !token) token = crypto.randomBytes(18).toString('base64url');

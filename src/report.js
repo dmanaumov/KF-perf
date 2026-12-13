@@ -27,6 +27,11 @@ const SOURCE_LABEL = {
 };
 // ₸ нет в шрифте — пишем «тг»
 const SYM = { RUB: '₽', USD: '$', EUR: '€', KZT: 'тг' };
+const reportCurrency = (requested, project) => {
+  const cur = String(requested || '').toUpperCase();
+  if (cur === 'RUB' || cur === 'USD') return cur;
+  return String(project.currency || '').toUpperCase() === 'USD' ? 'USD' : 'RUB';
+};
 
 const NB = ' ';
 function fmtMoney(v, cur) {
@@ -60,9 +65,7 @@ async function vatNote(projectId) {
 }
 
 async function build(project, { from, to, ad = '', currency }) {
-  const cur = String(currency || '').toUpperCase() === 'USD'
-    ? 'USD'
-    : (String(project.currency || '').toUpperCase() === 'USD' ? 'USD' : 'RUB');
+  const cur = reportCurrency(currency, project);
   const s = await metrics.projectSummary(project.id, from, to, { ad, currency: cur });
   const note = await vatNote(project.id);
   const t = s.totals;
@@ -265,9 +268,7 @@ const SERIES = ['#2a78d6', '#eb6834', '#1baf7a', '#eda100', '#e87ba4', '#008300'
 
 async function buildCompare(project, { from, to, items, axis = 'date', currency }) {
   const byDay = axis === 'day';
-  const cur = String(currency || '').toUpperCase() === 'USD'
-    ? 'USD'
-    : (String(project.currency || '').toUpperCase() === 'USD' ? 'USD' : 'RUB');
+  const cur = reportCurrency(currency, project);
   const cmp = await metrics.compareItems(project.id, from, to, items, { currency: cur });
   const list = cmp.items.map((x, i) => ({ ...x, color: SERIES[i % SERIES.length], label: x.ad_name ? `${x.name} · ${x.ad_name}` : x.name }));
   const note = await vatNote(project.id);

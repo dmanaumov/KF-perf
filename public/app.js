@@ -111,15 +111,16 @@
     {
       section: 'ОБЗОР',
       title: 'Сначала — общая картина',
-      where: 'Слева в меню → Обзор',
+      where: 'Меню слева (на телефоне — ☰) → Обзор',
       text: 'На главной собраны основные показатели проектов: расход, лиды, CPL, темп выполнения плана и сигналы, которым нужно внимание. Это удобная точка старта на каждый день.',
+      route: '#/',
       target: () => $('[data-nav="home"]'),
       icon: '📊',
     },
     {
       section: 'ПРОЕКТЫ',
       title: 'Работа по каждому клиенту',
-      where: 'Слева → список проектов',
+      where: 'Меню слева (на телефоне — ☰) → список проектов',
       text: 'Нажми на проект, чтобы открыть его кабинет. Если списка пока нет, руководитель может создать проект кнопкой «＋ Новый проект». Специалист видит только доступные ему проекты.',
       target: () => $('#navp .nav-project') || $('#addp') || $('#navp'),
       icon: '📁',
@@ -129,7 +130,11 @@
       title: 'Отчёты и динамика',
       where: 'Проект → Сводка или Кампании',
       text: 'В сводке — результаты за выбранный период. Во вкладке «Кампании» можно сравнивать рекламные связки. Период и отображение ₽ / $ меняются прямо на странице проекта.',
-      target: () => $('#navp .nav-project') || $('#addp') || $('#navp'),
+      route: () => {
+        const project = S.projects.find((p) => p.status !== 'archived');
+        return project ? `#/p/${project.id}/summary` : '#/';
+      },
+      target: () => $('#ptabs [data-t="campaigns"]') || $('#navp .nav-project') || $('#addp') || $('#navp'),
       icon: '📈',
     },
     {
@@ -137,21 +142,26 @@
       title: 'Подключи рекламные данные',
       where: 'Проект → Каналы и данные',
       text: 'Здесь подключают рекламные кабинеты, Метрику и Google-таблицы с лидами или расходами. Затем можно задать план и платежи — отчёты будут опираться на эти данные.',
-      target: () => $('#navp .nav-project') || $('#addp') || $('#navp'),
+      route: () => {
+        const project = S.projects.find((p) => p.status !== 'archived');
+        return project ? `#/p/${project.id}/channels` : '#/';
+      },
+      target: () => $('#ptabs [data-t="channels"]') || $('#navp .nav-project') || $('#addp') || $('#navp'),
       icon: '🔌',
     },
     {
       section: 'ЗАДАЧИ',
       title: 'Планы превращаются в действия',
-      where: 'Слева в меню → Задачи',
+      where: 'Меню слева (на телефоне — ☰) → Задачи',
       text: 'Создавай задачи, назначай ответственного, срок и статус. В проекте есть отдельная доска его задач; общая «Задачи» помогает быстро увидеть свою работу по всем проектам.',
+      route: '#/tasks',
       target: () => $('[data-nav="tasks"]'),
       icon: '✅',
     },
     {
       section: 'КОМАНДА',
       title: 'Общайтесь прямо в портале',
-      where: 'Слева в меню → Чаты команды',
+      where: 'Меню слева (на телефоне — ☰) → Чаты команды',
       text: 'Каналы и личные сообщения синхронизированы с Mattermost. Используй @ для упоминания коллеги, / — чтобы вставить задачу, а «Ответить в тред» — для обсуждения по теме.',
       target: () => $('[data-nav="chats"]'),
       icon: '💬',
@@ -159,8 +169,9 @@
     {
       section: 'РОСТ',
       title: 'SEO и GEO — тоже здесь',
-      where: 'Слева → SEO / GEO · внутри проекта — свои данные',
+      where: 'Меню слева (на телефоне — ☰) → SEO / GEO · внутри проекта — свои данные',
       text: 'SEO показывает позиции и органическую динамику. GEO помогает отслеживать, как бренды появляются в ответах AI. Разделы и проектные вкладки доступны, если услуга подключена.',
+      route: () => S.projects.some((p) => (p.services || []).includes('geo')) ? '#/geo' : '#/seo',
       target: () => $('[data-nav="geo"]') || $('[data-nav="seo"]'),
       icon: '🔎',
     },
@@ -177,6 +188,7 @@
   function showHelpTour({ mandatory = false } = {}) {
     if ($('.help-tour-backdrop')) return;
     let stepIndex = 0;
+    const startHash = location.hash || '#/';
     let priorTarget = null;
     let liftedSidebar = null;
     const previousOverflow = document.body.style.overflow;
@@ -196,6 +208,10 @@
       overlay.remove();
       document.body.style.overflow = previousOverflow;
       document.removeEventListener('keydown', onKey);
+      if ((location.hash || '#/') !== startHash) {
+        history.replaceState(null, '', startHash);
+        route();
+      }
     };
     const complete = async (button) => {
       if (button) { button.disabled = true; button.textContent = 'Сохраняю…'; }
@@ -241,17 +257,26 @@
       }
       $('.help-tour-close', overlay).onclick = close;
       $('#help-tour-skip', overlay).onclick = close;
-      $('#help-tour-back', overlay).onclick = () => { if (stepIndex > 0) { stepIndex--; renderStep(); } };
+      $('#help-tour-back', overlay).onclick = () => { if (stepIndex > 0) changeStep(stepIndex - 1); };
       $('#help-tour-next', overlay).onclick = (event) => {
         if (isLast) complete(event.currentTarget);
-        else { stepIndex++; renderStep(); }
+        else changeStep(stepIndex + 1);
       };
       if (stepIndex === 0) $('.help-tour-next', overlay).focus();
     };
+    const changeStep = async (nextIndex) => {
+      stepIndex = nextIndex;
+      const destination = typeof HELP_TOUR[stepIndex].route === 'function' ? HELP_TOUR[stepIndex].route() : HELP_TOUR[stepIndex].route;
+      if (destination && (location.hash || '#/') !== destination) {
+        history.replaceState(null, '', destination);
+        await route();
+      }
+      renderStep();
+    };
     const onKey = (event) => {
       if (event.key === 'Escape') close();
-      else if (event.key === 'ArrowRight' && stepIndex < HELP_TOUR.length - 1) { stepIndex++; renderStep(); }
-      else if (event.key === 'ArrowLeft' && stepIndex > 0) { stepIndex--; renderStep(); }
+      else if (event.key === 'ArrowRight' && stepIndex < HELP_TOUR.length - 1) changeStep(stepIndex + 1);
+      else if (event.key === 'ArrowLeft' && stepIndex > 0) changeStep(stepIndex - 1);
     };
     overlay.addEventListener('mousedown', (event) => { if (event.target === overlay) close(); });
     document.addEventListener('keydown', onKey);
@@ -912,16 +937,23 @@
   }
 
   function clientLinkModal(p) {
+    const canManageLink = !!p.canManageClientLink;
     const render = (el, token, enabled) => {
       const url = `${location.origin}/c/${token}`;
       $('.modal-body', el).innerHTML = `
         <p class="muted" style="margin-top:0">Клиент видит сводку, план/факт, задачи и журнал, отмеченные «видно клиенту», а также SEO и GEO. Без доступов и внутренних заметок.</p>
         ${token && enabled ? `<label class="f">Ссылка<input class="inp" readonly value="${esc(url)}" onclick="this.select()"></label>
-          <div class="modal-foot"><button class="btn danger ghost" data-a="disable">Отключить</button><button class="btn" data-a="regenerate">Перевыпустить</button><a class="btn" href="${esc(url)}" target="_blank">Открыть</a><button class="btn primary" data-a="copy">Скопировать</button></div>`
-        : `<div class="modal-foot"><button class="btn primary" data-a="enable">Включить ссылку</button></div>`}`;
+          ${canManageLink ? '<p class="faint" style="font-size:12px">Ссылка — секретный доступ к клиентскому отчёту. Передавайте её только клиенту.</p>' : '<p class="faint" style="font-size:12px">Ссылку можно открыть и скопировать. Отключить или перевыпустить её может менеджер проекта или руководитель.</p>'}
+          <div class="modal-foot">${canManageLink ? '<button class="btn danger ghost" data-a="disable">Отключить</button><button class="btn" data-a="regenerate">Перевыпустить</button>' : ''}<a class="btn" href="${esc(url)}" target="_blank" rel="noopener">Открыть</a><button class="btn primary" data-a="copy">Скопировать</button></div>`
+        : `<p class="muted">${canManageLink ? 'Включите ссылку, чтобы открыть клиенту отчёт только для чтения.' : 'Ссылку на клиентский отчёт может включить менеджер проекта или руководитель.'}</p>
+          ${canManageLink ? '<div class="modal-foot"><button class="btn primary" data-a="enable">Включить ссылку</button></div>' : ''}`}`;
       $$('[data-a]', el).forEach((b) => {
         b.onclick = async () => {
-          if (b.dataset.a === 'copy') { await navigator.clipboard.writeText(url).catch(() => {}); toast('Ссылка скопирована'); return; }
+          if (b.dataset.a === 'copy') {
+            try { await navigator.clipboard.writeText(url); toast('Ссылка скопирована'); }
+            catch (e) { window.prompt('Скопируйте ссылку на клиентский отчёт:', url); }
+            return;
+          }
           if (b.dataset.a === 'regenerate' && !confirm('Старая ссылка перестанет работать. Продолжить?')) return;
           try { const r = await post(`/projects/${p.id}/client-link`, { action: b.dataset.a }); p.client_token = r.token; p.client_enabled = r.enabled; render(el, r.token, r.enabled); } catch (e) { fail(e); }
         };

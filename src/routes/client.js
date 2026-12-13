@@ -21,27 +21,34 @@ r.get('/:token/report.pdf', wrap(async (req, res) => {
   const to = isDate(req.query.to) ? req.query.to : today();
   const from = isDate(req.query.from) ? req.query.from : monthStart(to);
   if (from > to) return res.status(400).json({ error: 'bad_request', message: 'Неверный период' });
-  await require('../report').send(res, req.project, { from, to, ad: String(req.query.ad || '').slice(0, 300), currency: String(req.query.cur || '').slice(0, 10) });
+  const requestedCurrency = String(req.query.cur || '').toUpperCase();
+  const currency = ['RUB', 'USD'].includes(requestedCurrency) ? requestedCurrency : req.project.currency;
+  await require('../report').send(res, req.project, { from, to, ad: String(req.query.ad || '').slice(0, 300), currency });
 }));
 
 r.get('/:token', wrap(async (req, res) => {
   const p = req.project;
   const to = isDate(req.query.to) ? req.query.to : today();
   const from = isDate(req.query.from) ? req.query.from : monthStart(to);
-  const [summary, pace, tasks, changelog, integ, manager] = await Promise.all([
-    metrics.projectSummary(p.id, from, to, { currency: String(req.query.cur || '').slice(0, 10) }),
-    metrics.pacing(p.id, undefined, { currency: String(req.query.cur || '').slice(0, 10) }),
+  if (from > to) return res.status(400).json({ error: 'bad_request', message: 'Неверный период' });
+  const requestedCurrency = String(req.query.cur || '').toUpperCase();
+  const currency = ['RUB', 'USD'].includes(requestedCurrency) ? requestedCurrency : p.currency;
+  const [summary, periodPlan, tasks, changelog, integ, manager, sync] = await Promise.all([
+    metrics.projectSummary(p.id, from, to, { currency }),
+    metrics.planForRange(p.id, from, to, { currency }),
     db.all(`SELECT id, title, area, platform, type, status, due_date, result, done_at FROM tasks WHERE project_id=$1 AND client_visible
             AND (status<>'done' OR done_at > now() - interval '45 days') ORDER BY (status='done'), due_date NULLS LAST`, [p.id]),
     db.all('SELECT date, area, platform, text FROM changelog WHERE project_id=$1 AND client_visible ORDER BY date DESC, id DESC LIMIT 60', [p.id]),
     db.all('SELECT DISTINCT platform FROM integrations WHERE project_id=$1 AND enabled', [p.id]),
     p.manager_id ? db.one('SELECT name FROM users WHERE id=$1', [p.manager_id]) : null,
+    db.one('SELECT max(last_sync_at) AS updated_at FROM integrations WHERE project_id=$1 AND enabled', [p.id]),
   ]);
   const out = {
     project: { name: p.name, client_name: p.client_name, currency: p.currency, site_url: p.site_url, services: p.services, kpi_type: p.kpi_type, manager: manager && manager.name },
     platforms: integ.map((i) => ({ id: i.platform, label: (BY_ID[i.platform] || {}).label })),
     summary,
-    pacing: { month: pace.month, elapsed: pace.elapsed, total: pace.total, plan: pace.plan, fact: pace.fact, spendPct: pace.spendPct, leadsPct: pace.leadsPct, forecastSpend: pace.forecastSpend, forecastLeads: pace.forecastLeads },
+    periodPlan,
+    dataUpdatedAt: sync && sync.updated_at,
     tasks,
     changelog,
   };

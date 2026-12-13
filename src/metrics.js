@@ -237,6 +237,59 @@ async function pacing(projectId, day = today(), { currency } = {}) {
   return scalePacing(out, scale);
 }
 
+// План/факт за выбранный диапазон. Месячный план распределяется по календарным
+// дням диапазона, чтобы отчёт за прошлый период не показывал пейсинг текущего.
+async function planForRange(projectId, from, to, { currency } = {}) {
+  const firstMonth = monthStart(from);
+  const lastMonth = monthStart(to);
+  const [rows, rawFact, { scale }] = await Promise.all([
+    db.all(
+      `SELECT month, budget, leads, cpl_target, revenue FROM plans
+       WHERE project_id=$1 AND platform='' AND month BETWEEN $2 AND $3`,
+      [projectId, firstMonth, lastMonth]
+    ),
+    totals(projectId, from, to),
+    projectCurrencyScale(projectId, currency),
+  ]);
+  const byMonth = new Map(rows.map((row) => [row.month, row]));
+  const months = [];
+  let budget = 0; let leads = 0; let revenue = 0;
+  let budgetMonths = 0; let leadMonths = 0; let cplMonths = 0;
+  let cplWeighted = 0; let cplDays = 0; let plannedMonths = 0;
+  for (let month = firstMonth; month <= lastMonth;) {
+    const monthTo = monthEnd(month);
+    const partFrom = from > month ? from : month;
+    const partTo = to < monthTo ? to : monthTo;
+    const days = diffDays(partFrom, partTo) + 1;
+    const row = byMonth.get(month);
+    if (row) {
+      plannedMonths++;
+      if (row.budget !== null) { budget += row.budget * days / daysInMonth(month); budgetMonths++; }
+      if (row.leads !== null) { leads += row.leads * days / daysInMonth(month); leadMonths++; }
+      if (row.revenue !== null) revenue += row.revenue * days / daysInMonth(month);
+      if (row.cpl_target !== null) { cplWeighted += row.cpl_target * days; cplDays += days; cplMonths++; }
+    }
+    months.push(month);
+    month = monthStart(addDays(monthTo, 1));
+  }
+  const monthCount = months.length;
+  return {
+    from, to, monthCount, plannedMonths,
+    coverage: {
+      budgetComplete: monthCount > 0 && budgetMonths === monthCount,
+      leadsComplete: monthCount > 0 && leadMonths === monthCount,
+      cplComplete: monthCount > 0 && cplMonths === monthCount,
+    },
+    plan: plannedMonths ? {
+      budget: budgetMonths ? budget * scale : null,
+      leads: leadMonths ? leads : null,
+      revenue: revenue ? revenue * scale : null,
+      cpl_target: cplDays ? cplWeighted / cplDays * scale : null,
+    } : null,
+    fact: scaleRow(rawFact, scale),
+  };
+}
+
 async function seoSummary(projectId) {
   const rows = await db.all(
     `WITH last AS (
@@ -349,4 +402,4 @@ async function alerts(project, pace, currency) {
   return out;
 }
 
-module.exports = { compareItems, projectSummary, pacing, seoSummary, geoSummary, alerts, totals, derive };
+module.exports = { compareItems, projectSummary, pacing, planForRange, seoSummary, geoSummary, alerts, totals, derive };

@@ -92,11 +92,18 @@
   }
 
   function attachHover(el, svg, f, data, xOf, render) {
+    if (!data.length) return;
     const tip = document.createElement('div');
     tip.className = 'tip hidden';
     el.appendChild(tip);
     const hl = svg.querySelector('.hl');
     const hit = svg.querySelector('.hit');
+    let pinned = false;
+    let hideTimer = null;
+    let keyboardIndex = 0;
+    hit.setAttribute('tabindex', '0');
+    hit.setAttribute('role', 'button');
+    hit.setAttribute('aria-label', 'График. Наведите или нажмите, чтобы посмотреть значения');
     const pick = (evt) => {
       const r = svg.getBoundingClientRect();
       const x = (evt.clientX - r.left) * (f.W / r.width);
@@ -105,8 +112,8 @@
       data.forEach((_, i) => { const d = Math.abs(xOf(i) - x); if (d < bd) { bd = d; best = i; } });
       return best;
     };
-    hit.addEventListener('mousemove', (evt) => {
-      const i = pick(evt);
+    const showAt = (evt, fixedIndex) => {
+      const i = fixedIndex === undefined ? pick(evt) : fixedIndex;
       const r = svg.getBoundingClientRect();
       const px = xOf(i) * r.width / f.W;
       if (hl) { hl.setAttribute('x1', xOf(i)); hl.setAttribute('x2', xOf(i)); hl.style.display = ''; }
@@ -115,11 +122,34 @@
       tip.style.left = Math.min(Math.max(px, 70), r.width - 70) + 'px';
       tip.style.top = (f.m.t * r.width / f.W + 4) + 'px';
       svg.querySelectorAll('[data-i]').forEach((b) => { b.style.opacity = +b.dataset.i === i ? 1 : 0.55; });
-    });
-    hit.addEventListener('mouseleave', () => {
+    };
+    const hide = () => {
       tip.classList.add('hidden');
       if (hl) hl.style.display = 'none';
       svg.querySelectorAll('[data-i]').forEach((b) => { b.style.opacity = 1; });
+      pinned = false;
+    };
+    hit.addEventListener('pointermove', (evt) => {
+      if (evt.pointerType === 'mouse' && !pinned) showAt(evt);
+    });
+    hit.addEventListener('click', (evt) => {
+      if (evt.pointerType === 'touch' || evt.pointerType === 'pen' || window.matchMedia('(hover: none)').matches) {
+        pinned = true;
+        showAt(evt);
+        clearTimeout(hideTimer);
+        hideTimer = setTimeout(hide, 3500);
+      }
+    });
+    hit.addEventListener('keydown', (evt) => {
+      if (['ArrowLeft', 'ArrowRight'].includes(evt.key)) {
+        evt.preventDefault();
+        keyboardIndex = Math.max(0, Math.min(data.length - 1, keyboardIndex + (evt.key === 'ArrowRight' ? 1 : -1)));
+        pinned = true;
+        showAt(null, keyboardIndex);
+      } else if (evt.key === 'Escape') hide();
+    });
+    hit.addEventListener('pointerleave', () => {
+      if (!pinned) hide();
     });
   }
 
@@ -136,6 +166,7 @@
   // Вертикальные столбики (одна серия) + опциональная линия-ориентир (план/день)
   function bars(el, data, opts = {}) {
     mount(el, () => {
+      if (!data.length) { el.innerHTML = `<div class="chart-empty">${esc(opts.empty || 'Нет данных за выбранный период')}</div>`; return; }
       const f = frame(el, opts);
       const vals = data.map((d) => d.y || 0);
       const max = niceMax(Math.max(...vals, opts.ref || 0) * 1.05);
@@ -170,6 +201,10 @@
   // Линия (одна серия). invert — для позиций (1 сверху).
   function line(el, data, opts = {}) {
     mount(el, () => {
+      if (!data.length || !data.some((d) => d.y !== null && d.y !== undefined && isFinite(d.y))) {
+        el.innerHTML = `<div class="chart-empty">${esc(opts.empty || 'Нет данных за выбранный период')}</div>`;
+        return;
+      }
       const f = frame(el, opts);
       const vals = data.map((d) => d.y).filter((v) => v !== null && v !== undefined && isFinite(v));
       const invert = !!opts.invert;
@@ -241,6 +276,10 @@
   // Несколько линий по дням. series: [{ name, color, points: [{x, y}] }] (x — одинаковые даты у всех)
   function multiLine(el, series, opts = {}) {
     mount(el, () => {
+      if (!series.some((s) => s.points && s.points.length)) {
+        el.innerHTML = `<div class="chart-empty">${esc(opts.empty || 'Нет данных за выбранный период')}</div>`;
+        return;
+      }
       const f = frame(el, opts);
       // ось X — по самой длинной серии (при «дне кампании» серии разной длины)
       const xs = series.reduce((a, sr) => (sr.points.length > a.length ? sr.points : a), []);
