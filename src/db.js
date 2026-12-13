@@ -16,6 +16,7 @@ CREATE TABLE IF NOT EXISTS users (
   name TEXT,
   role TEXT NOT NULL DEFAULT 'specialist',      -- admin | lead | specialist
   last_login_at TIMESTAMPTZ,
+  onboarding_completed_at TIMESTAMPTZ,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
@@ -274,6 +275,7 @@ async function init() {
   }
   await pool.query(SCHEMA);
   await pool.query('ALTER TABLE sessions ADD COLUMN IF NOT EXISTS mm_token_enc TEXT');
+  await pool.query('ALTER TABLE users ADD COLUMN IF NOT EXISTS onboarding_completed_at TIMESTAMPTZ');
 }
 
 const q = (text, params) => pool.query(text, params);

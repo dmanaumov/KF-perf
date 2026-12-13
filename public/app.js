@@ -84,6 +84,7 @@
   }
 
   function maybeShowKoteWelcome({ explicitLogin = false, userId = '' } = {}) {
+    if (S.me && !S.me.onboarding_completed_at) return;
     const day = new Date().toISOString().slice(0, 10);
     const key = `kf-kote-welcome:${userId}:${day}`;
     if (explicitLogin) {
@@ -96,6 +97,165 @@
       sessionStorage.setItem(key, '1');
     } catch (e) { /* private mode: use one random welcome on this load */ }
     if (Math.random() < 0.48) window.setTimeout(showKoteMotivation, 650);
+  }
+
+  const HELP_TOUR = [
+    {
+      section: 'НАЧИНАЕМ',
+      title: 'Добро пожаловать в Performance!',
+      where: 'Это рабочее пространство команды продвижения',
+      text: 'Здесь собраны проекты, реклама, результаты, задачи и командное общение. За пару минут покажу, где что находится и с чего начать.',
+      target: null,
+      icon: '🚀',
+    },
+    {
+      section: 'ОБЗОР',
+      title: 'Сначала — общая картина',
+      where: 'Слева в меню → Обзор',
+      text: 'На главной собраны основные показатели проектов: расход, лиды, CPL, темп выполнения плана и сигналы, которым нужно внимание. Это удобная точка старта на каждый день.',
+      target: () => $('[data-nav="home"]'),
+      icon: '📊',
+    },
+    {
+      section: 'ПРОЕКТЫ',
+      title: 'Работа по каждому клиенту',
+      where: 'Слева → список проектов',
+      text: 'Нажми на проект, чтобы открыть его кабинет. Если списка пока нет, руководитель может создать проект кнопкой «＋ Новый проект». Специалист видит только доступные ему проекты.',
+      target: () => $('#navp .nav-project') || $('#addp') || $('#navp'),
+      icon: '📁',
+    },
+    {
+      section: 'ОТЧЁТЫ',
+      title: 'Отчёты и динамика',
+      where: 'Проект → Сводка или Кампании',
+      text: 'В сводке — результаты за выбранный период. Во вкладке «Кампании» можно сравнивать рекламные связки. Период и отображение ₽ / $ меняются прямо на странице проекта.',
+      target: () => $('#navp .nav-project') || $('#addp') || $('#navp'),
+      icon: '📈',
+    },
+    {
+      section: 'ДАННЫЕ',
+      title: 'Подключи рекламные данные',
+      where: 'Проект → Каналы и данные',
+      text: 'Здесь подключают рекламные кабинеты, Метрику и Google-таблицы с лидами или расходами. Затем можно задать план и платежи — отчёты будут опираться на эти данные.',
+      target: () => $('#navp .nav-project') || $('#addp') || $('#navp'),
+      icon: '🔌',
+    },
+    {
+      section: 'ЗАДАЧИ',
+      title: 'Планы превращаются в действия',
+      where: 'Слева в меню → Задачи',
+      text: 'Создавай задачи, назначай ответственного, срок и статус. В проекте есть отдельная доска его задач; общая «Задачи» помогает быстро увидеть свою работу по всем проектам.',
+      target: () => $('[data-nav="tasks"]'),
+      icon: '✅',
+    },
+    {
+      section: 'КОМАНДА',
+      title: 'Общайтесь прямо в портале',
+      where: 'Слева в меню → Чаты команды',
+      text: 'Каналы и личные сообщения синхронизированы с Mattermost. Используй @ для упоминания коллеги, / — чтобы вставить задачу, а «Ответить в тред» — для обсуждения по теме.',
+      target: () => $('[data-nav="chats"]'),
+      icon: '💬',
+    },
+    {
+      section: 'РОСТ',
+      title: 'SEO и GEO — тоже здесь',
+      where: 'Слева → SEO / GEO · внутри проекта — свои данные',
+      text: 'SEO показывает позиции и органическую динамику. GEO помогает отслеживать, как бренды появляются в ответах AI. Разделы и проектные вкладки доступны, если услуга подключена.',
+      target: () => $('[data-nav="geo"]') || $('[data-nav="seo"]'),
+      icon: '🔎',
+    },
+    {
+      section: 'ПОМОЩЬ',
+      title: 'Застрял? КОТЭ покажет дорогу',
+      where: 'Кнопка «?» внизу справа',
+      text: 'Нажми «?» в любой момент, чтобы пройти обучение ещё раз. Раздел «Подключения» объясняет, где получить ключи, а руководитель может настроить общие сервисы.',
+      target: () => $('[data-help-tour]'),
+      icon: '❔',
+    },
+  ];
+
+  function showHelpTour({ mandatory = false } = {}) {
+    if ($('.help-tour-backdrop')) return;
+    let stepIndex = 0;
+    let priorTarget = null;
+    let liftedSidebar = null;
+    const previousOverflow = document.body.style.overflow;
+    const overlay = document.createElement('div');
+    overlay.className = 'help-tour-backdrop';
+    document.body.appendChild(overlay);
+    document.body.style.overflow = 'hidden';
+
+    const clearHighlight = () => {
+      if (priorTarget) priorTarget.classList.remove('help-tour-target', 'help-tour-button-target');
+      priorTarget = null;
+      if (liftedSidebar) liftedSidebar.classList.remove('help-tour-lift');
+      liftedSidebar = null;
+    };
+    const close = () => {
+      clearHighlight();
+      overlay.remove();
+      document.body.style.overflow = previousOverflow;
+      document.removeEventListener('keydown', onKey);
+    };
+    const complete = async (button) => {
+      if (button) { button.disabled = true; button.textContent = 'Сохраняю…'; }
+      try {
+        const r = await put('/me/onboarding', {});
+        S.me.onboarding_completed_at = r.completed_at || new Date().toISOString();
+        close();
+        toast('Обучение пройдено — хорошей работы!');
+      } catch (err) {
+        if (button) { button.disabled = false; button.textContent = 'Завершить обучение'; }
+        fail(err);
+      }
+    };
+    const renderStep = () => {
+      clearHighlight();
+      const step = HELP_TOUR[stepIndex];
+      const isLast = stepIndex === HELP_TOUR.length - 1;
+      overlay.innerHTML = `<section class="help-tour-card" role="dialog" aria-modal="true" aria-labelledby="help-tour-title">
+        <header class="help-tour-head"><div class="help-tour-brand"><img src="/kote-performance-logo.png" alt=""><span><b>КОТЭ-навигатор</b><small>Быстрое обучение порталу</small></span></div>
+          <button type="button" class="help-tour-close" aria-label="Закрыть обучение">×</button></header>
+        <div class="help-tour-progress"><span style="width:${Math.round(((stepIndex + 1) / HELP_TOUR.length) * 100)}%"></span></div>
+        <div class="help-tour-content">
+          <span class="help-tour-section">${esc(step.section)} · ШАГ ${stepIndex + 1} ИЗ ${HELP_TOUR.length}</span>
+          <div class="help-tour-icon">${step.icon}</div>
+          <h2 id="help-tour-title">${esc(step.title)}</h2>
+          <p>${esc(step.text)}</p>
+          <div class="help-tour-where"><small>ГДЕ НАЙТИ</small><b>${esc(step.where)}</b></div>
+        </div>
+        <footer class="help-tour-actions">
+          <button type="button" class="btn ghost" id="help-tour-back" ${stepIndex === 0 ? 'disabled' : ''}>← Назад</button>
+          <button type="button" class="btn ghost help-tour-skip" id="help-tour-skip">${mandatory && !S.me.onboarding_completed_at ? 'Пропустить пока' : 'Закрыть'}</button>
+          <button type="button" class="btn primary" id="help-tour-next">${isLast ? 'Завершить обучение' : 'Далее →'}</button>
+        </footer>
+      </section>`;
+      const target = typeof step.target === 'function' ? step.target() : null;
+      if (target) {
+        priorTarget = target;
+        target.classList.add(target.matches('[data-help-tour]') ? 'help-tour-button-target' : 'help-tour-target');
+        liftedSidebar = target.closest('.sidebar');
+        if (liftedSidebar && window.innerWidth > 860) {
+          liftedSidebar.classList.add('help-tour-lift');
+        } else liftedSidebar = null;
+      }
+      $('.help-tour-close', overlay).onclick = close;
+      $('#help-tour-skip', overlay).onclick = close;
+      $('#help-tour-back', overlay).onclick = () => { if (stepIndex > 0) { stepIndex--; renderStep(); } };
+      $('#help-tour-next', overlay).onclick = (event) => {
+        if (isLast) complete(event.currentTarget);
+        else { stepIndex++; renderStep(); }
+      };
+      if (stepIndex === 0) $('.help-tour-next', overlay).focus();
+    };
+    const onKey = (event) => {
+      if (event.key === 'Escape') close();
+      else if (event.key === 'ArrowRight' && stepIndex < HELP_TOUR.length - 1) { stepIndex++; renderStep(); }
+      else if (event.key === 'ArrowLeft' && stepIndex > 0) { stepIndex--; renderStep(); }
+    };
+    overlay.addEventListener('mousedown', (event) => { if (event.target === overlay) close(); });
+    document.addEventListener('keydown', onKey);
+    renderStep();
   }
 
   function modal(title, body, { wide, onMount } = {}) {
@@ -230,11 +390,13 @@
           <div class="sidebar-foot"><div class="who">${esc(S.me.name || S.me.username)}</div><div class="faint" style="color:rgba(255,255,255,.6);font-size:12px;margin-bottom:6px">${{ admin: 'Администратор', lead: 'Руководитель', specialist: 'Специалист' }[S.me.role]}</div><button id="logout">Выйти</button></div>
         </aside>
         <main class="main" id="main"></main>
-      </div>`;
+      </div>
+      <button type="button" class="help-tour-fab" id="help-tour-fab" data-help-tour aria-label="Помощь и обучение" title="Помощь и обучение">?</button>`;
     $('#logout').onclick = async () => { await post('/logout'); S.me = null; renderLogin(); };
     $('#mnav').onclick = () => $('#sb').classList.toggle('open');
     $('.brand-mark').onclick = showKoteMotivation;
     $('.mobile-kote').onclick = showKoteMotivation;
+    $('#help-tour-fab').onclick = () => showHelpTour();
     if ($('#addp')) $('#addp').onclick = () => projectModal();
     renderNavProjects();
   }
@@ -1909,6 +2071,7 @@
     loadChatList().catch(() => {});
     get('/tasks?open=1&assignee=me').then((t) => { const el = $('#mytasks'); if (el && t.length) { el.textContent = t.length; el.classList.remove('hidden'); } }).catch(() => {});
     route();
+    if (!S.me.onboarding_completed_at) window.setTimeout(() => showHelpTour({ mandatory: true }), 700);
   }
 
   window.addEventListener('hashchange', () => { if (S.me) route(); });

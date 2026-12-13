@@ -37,6 +37,13 @@ r.post('/logout', wrap(async (req, res) => { await auth.destroySession(req, res)
 r.use(auth.requireUser);
 
 r.get('/me', (req, res) => res.json({ user: req.user }));
+r.put('/me/onboarding', wrap(async (req, res) => {
+  const row = await db.one(
+    'UPDATE users SET onboarding_completed_at=COALESCE(onboarding_completed_at, now()) WHERE id=$1 RETURNING onboarding_completed_at',
+    [req.user.id]
+  );
+  res.json({ completed: true, completed_at: row && row.onboarding_completed_at });
+}));
 
 r.get('/meta', (req, res) => res.json({
   platforms: PLATFORMS,
