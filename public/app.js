@@ -141,10 +141,15 @@
 
   function shell() {
     app.innerHTML = `
-      <div class="mobile-bar"><button id="mnav">☰</button><b>КФ Performance</b></div>
+      <div class="mobile-bar"><button id="mnav" aria-label="Открыть меню">☰</button><img class="mobile-kote" src="/kote-performance-logo.png" alt=""><span class="mobile-brand"><b>КонтентФерма</b><small>Реклама · продвижение</small></span></div>
       <div class="app">
         <aside class="sidebar" id="sb">
-          <div class="brand"><div class="brand-mark">КФ</div><div class="brand-name">КонтентФерма<small>Performance</small></div></div>
+          <div class="brand">
+            <div class="brand-mark" title="КОТЭ — маскот рекламы и продвижения">
+              <img src="/kote-performance-logo.png" alt="КОТЭ — реклама и продвижение">
+            </div>
+            <div class="brand-name">КонтентФерма<small>Реклама · продвижение</small></div>
+          </div>
           <a class="nav-item" href="#/" data-nav="home">${icon('home')}Обзор</a>
           <a class="nav-item" href="#/tasks" data-nav="tasks">${icon('tasks')}Задачи<span class="count hidden" id="mytasks"></span></a>
           <a class="nav-item" href="#/chats" data-nav="chats">${icon('chat')}Чаты команды<span class="count hidden" id="chat-unread"></span></a>
