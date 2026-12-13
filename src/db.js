@@ -30,6 +30,7 @@ CREATE TABLE IF NOT EXISTS app_settings (
 CREATE TABLE IF NOT EXISTS sessions (
   id TEXT PRIMARY KEY,
   user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  mm_token_enc TEXT,
   expires_at TIMESTAMPTZ NOT NULL
 );
 
@@ -272,6 +273,7 @@ async function init() {
     }
   }
   await pool.query(SCHEMA);
+  await pool.query('ALTER TABLE sessions ADD COLUMN IF NOT EXISTS mm_token_enc TEXT');
 }
 
 const q = (text, params) => pool.query(text, params);

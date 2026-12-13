@@ -25,8 +25,8 @@ r.post('/login', wrap(async (req, res) => {
   const { login, password } = req.body || {};
   if (!login || !password) return bad(res, 'Введите логин и пароль');
   try {
-    const user = await auth.login(String(login).trim(), String(password));
-    await auth.createSession(res, user);
+    const { user, mmToken } = await auth.login(String(login).trim(), String(password));
+    await auth.createSession(res, user, mmToken);
     res.json({ user });
   } catch (err) {
     res.status(401).json({ error: 'login_failed', message: err.message });

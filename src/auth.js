@@ -1,8 +1,9 @@
 const crypto = require('crypto');
 const config = require('./config');
 const db = require('./db');
-const { json } = require('./http');
+const { request } = require('./http');
 const kfmy = require('./kfmy');
+const secrets = require('./secrets');
 
 const COOKIE = 'perf_session';
 
@@ -25,21 +26,33 @@ function isAdminIdentity(u) {
 
 async function mattermostLogin(loginId, password) {
   if (!config.mattermostUrl) throw new Error('MATTERMOST_URL не задан');
-  const user = await json(`${config.mattermostUrl}/api/v4/users/login`, {
+  const url = `${config.mattermostUrl}/api/v4/users/login`;
+  const response = await request(url, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ login_id: loginId, password }),
     timeoutMs: 15000,
-  }).catch((err) => {
-    throw new Error(err.status === 401 ? 'Неверный логин или пароль Mattermost' : err.message);
   });
+  const text = await response.text();
+  let user = null;
+  try { user = text ? JSON.parse(text) : null; } catch (e) { /* handled below */ }
+  if (!response.ok) {
+    const message = user && (user.message || user.error);
+    const err = new Error(response.status === 401 ? 'Неверный логин или пароль Mattermost' : `${new URL(url).host} HTTP ${response.status}: ${message || text.slice(0, 300)}`);
+    err.status = response.status;
+    throw err;
+  }
   if (!user || !user.id) throw new Error('Mattermost вернул неожиданный ответ');
+  const token = response.headers.get('token');
   return {
-    id: user.id,
-    username: user.username,
-    email: user.email,
-    name: [user.first_name, user.last_name].filter(Boolean).join(' ') || user.nickname || user.username,
-    mmSystemAdmin: String(user.roles || '').split(/\s+/).includes('system_admin'),
+    profile: {
+      id: user.id,
+      username: user.username,
+      email: user.email,
+      name: [user.first_name, user.last_name].filter(Boolean).join(' ') || user.nickname || user.username,
+      mmSystemAdmin: String(user.roles || '').split(/\s+/).includes('system_admin'),
+    },
+    token,
   };
 }
 
@@ -68,17 +81,19 @@ async function login(loginId, password) {
     const a = Buffer.from(String(password));
     const b = Buffer.from(config.localAdminPassword);
     if (a.length === b.length && crypto.timingSafeEqual(a, b)) {
-      return upsertUser({ id: 'local:admin', username: 'admin', name: 'Администратор', forceAdmin: true });
+      return { user: await upsertUser({ id: 'local:admin', username: 'admin', name: 'Администратор', forceAdmin: true }), mmToken: null };
     }
     if (!config.mattermostUrl) throw new Error('Неверный пароль');
   }
-  return withEffectiveRole(await upsertUser(await mattermostLogin(loginId, password)));
+  const authResult = await mattermostLogin(loginId, password);
+  return { user: await withEffectiveRole(await upsertUser(authResult.profile)), mmToken: authResult.token };
 }
 
-async function createSession(res, user) {
+async function createSession(res, user, mmToken) {
   const id = crypto.randomBytes(24).toString('base64url');
   const ttl = config.sessionTtlHours * 3600;
-  await db.q("INSERT INTO sessions (id, user_id, expires_at) VALUES ($1,$2, now() + ($3 || ' seconds')::interval)", [id, user.id, String(ttl)]);
+  const tokenEnc = mmToken && config.appSecret ? secrets.encrypt({ v: mmToken }) : null;
+  await db.q("INSERT INTO sessions (id, user_id, mm_token_enc, expires_at) VALUES ($1,$2,$3, now() + ($4 || ' seconds')::interval)", [id, user.id, tokenEnc, String(ttl)]);
   res.setHeader('Set-Cookie', `${COOKIE}=${id}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${ttl}${config.cookieSecure ? '; Secure' : ''}`);
 }
 
@@ -102,11 +117,19 @@ async function withEffectiveRole(u) {
 async function currentUser(req) {
   const id = parseCookies(req)[COOKIE];
   if (!id) return null;
-  const u = await db.one(
-    `SELECT u.* FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.id=$1 AND s.expires_at > now()`,
+  const row = await db.one(
+    `SELECT u.*, s.mm_token_enc FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.id=$1 AND s.expires_at > now()`,
     [id]
   );
-  return withEffectiveRole(u);
+  if (!row) return null;
+  const tokenEnc = row.mm_token_enc;
+  const u = { ...row };
+  delete u.mm_token_enc;
+  const effective = await withEffectiveRole(u);
+  let mmToken = null;
+  try { mmToken = tokenEnc ? secrets.decrypt(tokenEnc).v : null; } catch (e) { console.error('[auth] не удалось расшифровать токен Mattermost из сессии'); }
+  Object.defineProperty(effective, '_mmToken', { value: mmToken, enumerable: false });
+  return effective;
 }
 
 function requireUser(req, res, next) {
@@ -114,6 +137,7 @@ function requireUser(req, res, next) {
     .then((u) => {
       if (!u) return res.status(401).json({ error: 'not_logged_in' });
       req.user = u;
+      req.mmToken = u._mmToken || null;
       next();
     })
     .catch(next);

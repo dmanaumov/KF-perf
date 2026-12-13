@@ -18,6 +18,7 @@ module.exports = {
 
   // --- Вход команды через Mattermost (как в KF-media-mon / KF Approval) ---
   mattermostUrl: (process.env.MATTERMOST_URL || '').replace(/\/+$/, ''),
+  mattermostTeamId: process.env.MATTERMOST_TEAM_ID || '',
   // CEO_EMAILS — как в KF Approval: CEO тоже админ портала
   adminEmails: list([process.env.ADMIN_EMAILS, process.env.CEO_EMAILS].filter(Boolean).join(',')).map((s) => s.toLowerCase()),
   adminLogins: list(process.env.ADMIN_LOGINS).map((s) => s.toLowerCase()),

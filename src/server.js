@@ -14,6 +14,7 @@ app.get('/healthz', (req, res) => res.json({ ok: true }));
 app.use('/api/cron', require('./routes/cron'));
 app.use('/api/ingest', require('./routes/ingest'));
 app.use('/api/client', require('./routes/client'));
+app.use('/api/chats', require('./routes/chats'));
 app.use('/api', require('./routes/team'));
 
 const pub = path.join(__dirname, '..', 'public');

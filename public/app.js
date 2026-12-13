@@ -3,7 +3,7 @@
   const { F, esc, Charts } = window.KF;
   const $ = (s, root = document) => root.querySelector(s);
   const $$ = (s, root = document) => [...root.querySelectorAll(s)];
-  const S = { me: null, meta: null, projects: [], users: [] };
+  const S = { me: null, meta: null, projects: [], users: [], chat: { list: null, posts: {}, filter: '', people: null, draft: '', reply: null, thread: null, pending: [], tasks: null, picker: [] } };
   const app = $('#app');
 
   // ---------- infra ----------
@@ -107,6 +107,7 @@
     team: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.6 3.4-5.5 6.5-5.5s5.7 1.9 6.5 5.5"/><path d="M16 4.5a3.5 3.5 0 0 1 0 7M18 14.6c1.8.7 3 2.5 3.5 5.4"/>',
     key: '<circle cx="8" cy="15" r="4"/><path d="M11 12l9-9M17 6l3 3M15 8l2 2"/>',
     help: '<circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6V14M12 17.5v.01"/>',
+    chat: '<path d="M21 11.5a8.4 8.4 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.4 8.4 0 0 1-3.8-.9L3 21l1.9-5.7a8.4 8.4 0 0 1-.9-3.8A8.5 8.5 0 0 1 8.7 3.9a8.4 8.4 0 0 1 3.8-.9h.5a8.5 8.5 0 0 1 8 8z"/>',
   };
   const icon = (n) => `<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${ICONS[n]}</svg>`;
 
@@ -146,6 +147,7 @@
           <div class="brand"><div class="brand-mark">КФ</div><div class="brand-name">КонтентФерма<small>Performance</small></div></div>
           <a class="nav-item" href="#/" data-nav="home">${icon('home')}Обзор</a>
           <a class="nav-item" href="#/tasks" data-nav="tasks">${icon('tasks')}Задачи<span class="count hidden" id="mytasks"></span></a>
+          <a class="nav-item" href="#/chats" data-nav="chats">${icon('chat')}Чаты команды<span class="count hidden" id="chat-unread"></span></a>
           <a class="nav-item" href="#/seo" data-nav="seo">${icon('seo')}SEO</a>
           <a class="nav-item" href="#/geo" data-nav="geo">${icon('geo')}GEO / AI</a>
           ${S.me.role === 'admin' ? `<a class="nav-item" href="#/team" data-nav="team">${icon('team')}Команда</a>` : ''}
@@ -195,6 +197,252 @@
     $$('[data-nav]').forEach((a) => a.classList.toggle('active', a.dataset.nav === key));
   }
 
+  const chatTypeLabel = { O: 'Канал', P: 'Закрытый канал', D: 'Личные сообщения', G: 'Групповой чат' };
+  const chatTaskStatus = (id) => (S.meta.taskStatuses.find((x) => x.id === id) || {}).label || id;
+  const chatText = (value) => {
+    let s = esc(value || '');
+    s = s.replace(/\[([^\]]+)\]\(#\/p\/(\d+)\/tasks(?:\?task=(\d+))?\)/g,
+      (_, title, projectId, taskId) => {
+        const task = taskId && (S.chat.tasks || []).find((t) => String(t.id) === String(taskId));
+        const status = task ? chatTaskStatus(task.status) : '';
+        return `<a class="chat-task-link" href="#/p/${projectId}/tasks${taskId ? `?task=${taskId}` : ''}" title="${taskId ? `Задача #${taskId}` : 'Открыть задачи проекта'}">☑ ${title}${status ? ` <small>${esc(status)}</small>` : ''}</a>`;
+      });
+    s = s.replace(/(^|\s)(https?:\/\/[^\s<]+)/g, '$1<a href="$2" target="_blank" rel="noopener">$2</a>');
+    return s.replace(/\n/g, '<br>');
+  };
+  async function loadChatList() {
+    S.chat.list = await get('/chats');
+    const badge = $('#chat-unread');
+    if (badge) {
+      const n = S.chat.list.unreadChannels || 0;
+      badge.textContent = n > 99 ? '99+' : String(n);
+      badge.classList.toggle('hidden', !n);
+    }
+  }
+  async function loadChatPosts(channelId, { silent = false, before = '' } = {}) {
+    const current = S.chat.posts[channelId] || { posts: [] };
+    if (!before && !silent) S.chat.posts[channelId] = { ...current, loading: true };
+    try {
+      const data = await get(`/chats/${encodeURIComponent(channelId)}/posts${before ? `?before=${encodeURIComponent(before)}` : ''}`);
+      const prev = S.chat.posts[channelId] || {};
+      const map = new Map([...(prev.posts || []), ...(data.posts || [])].map((p) => [p.id, p]));
+      S.chat.posts[channelId] = { posts: [...map.values()].sort((a, b) => a.at - b.at), hasMore: data.hasMore, oldestId: data.oldestId };
+      const ch = S.chat.list && S.chat.list.channels.find((x) => x.id === channelId);
+      if (ch) {
+        ch.unread = 0;
+        ch.mentions = 0;
+        S.chat.list.unreadChannels = S.chat.list.channels.filter((x) => x.unread > 0 && !x.muted).length;
+        const badge = $('#chat-unread');
+        if (badge) {
+          const n = S.chat.list.unreadChannels;
+          badge.textContent = n > 99 ? '99+' : String(n);
+          badge.classList.toggle('hidden', !n);
+        }
+      }
+    } catch (err) {
+      if (!silent) S.chat.posts[channelId] = { error: err.message, posts: [] };
+      else throw err;
+    }
+  }
+  function chatFileHtml(files) {
+    if (!files || !files.length) return '';
+    return `<div class="team-chat-files">${files.map((f) => f.image
+      ? `<a href="/api/chats/files/${encodeURIComponent(f.id)}?download=1" target="_blank" rel="noopener"><img src="/api/chats/files/${encodeURIComponent(f.id)}?kind=thumb" alt="${esc(f.name)}"></a>`
+      : `<a class="team-chat-file" href="/api/chats/files/${encodeURIComponent(f.id)}?download=1">📎 ${esc(f.name)}</a>`).join('')}</div>`;
+  }
+  async function pageChats(main, channelId) {
+    try {
+      await loadChatList();
+      if (channelId && (!S.chat.posts[channelId] || !S.chat.posts[channelId].posts.length)) await loadChatPosts(channelId);
+    } catch (err) {
+      main.innerHTML = `<div class="empty"><span class="em">⚠️</span>${esc(err.message)}${err.message.includes('выйдите') ? '<div class="mt"><button class="btn" id="chat-relogin">Выйти и войти</button></div>' : ''}</div>`;
+      if ($('#chat-relogin', main)) $('#chat-relogin', main).onclick = async () => { await post('/logout'); S.me = null; renderLogin(); };
+      return;
+    }
+    const C = S.chat;
+    const selected = C.list.channels.find((c) => c.id === channelId);
+    const query = C.filter.toLowerCase().trim();
+    const channels = C.list.channels.filter((c) => !query || c.name.toLowerCase().includes(query));
+    const data = channelId ? C.posts[channelId] : null;
+    const compose = (channelId && selected) ? `<section class="team-chat-room">
+      <header class="team-chat-head"><a class="team-chat-back" href="#/chats">←</a><div><b>${esc(selected.name)}</b><small>${esc(chatTypeLabel[selected.type] || 'Чат')}${selected.purpose ? ` · ${esc(selected.purpose)}` : ''}</small></div>
+        ${S.me.links && S.me.links.mattermost ? `<a class="btn ghost sm" href="${esc(S.me.links.mattermost)}" target="_blank" rel="noopener">Открыть Mattermost ↗</a>` : ''}</header>
+      <div class="team-chat-stream" id="team-chat-stream">
+        ${data && data.hasMore ? `<div class="team-chat-older"><button class="btn ghost sm" id="chat-older">Показать раньше</button></div>` : ''}
+        ${!data || data.loading ? '<div class="empty">Загружаем переписку…</div>' : data.error ? `<div class="empty">${esc(data.error)}</div>` : (data.posts || []).map((p) => `
+          <article class="team-chat-post${p.mine ? ' mine' : ''}${p.rootId ? ' reply-post' : ''}">
+            <div class="team-chat-avatar">${esc(p.initials || '?')}</div><div class="team-chat-bubble">
+              <div class="team-chat-meta"><b>${p.mine ? 'Вы' : esc(p.author)}</b><small>${esc(p.time)}${p.edited ? ' · изменено' : ''}</small></div>
+              ${p.rootId ? '<div class="team-chat-replyhint">ответ в треде</div>' : ''}
+              ${p.text ? `<div class="team-chat-text">${chatText(p.text)}</div>` : ''}
+              ${chatFileHtml(p.files)}
+              ${!p.rootId ? `<button type="button" class="team-chat-thread" data-thread="${esc(p.id)}">Ответить в тред</button>` : ''}
+            </div>
+          </article>`).join('') || '<div class="empty">Сообщений пока нет — напишите первым.</div>'}
+      </div>
+      ${C.thread ? `<aside class="team-chat-thread-panel"><div class="row between"><b>Тред</b><button id="chat-thread-close" class="icon-btn" type="button">×</button></div>
+        ${(C.thread.posts || []).map((p) => `<div class="team-chat-thread-post"><b>${p.mine ? 'Вы' : esc(p.author)}</b><small>${esc(p.time)}</small><div>${chatText(p.text)}</div></div>`).join('')}</aside>` : ''}
+      ${C.reply ? `<div class="team-chat-replying">Ответ в тред · ${esc(C.reply.author)} <button id="chat-cancel-reply" type="button">×</button></div>` : ''}
+      <form class="team-chat-compose" id="team-chat-form">
+        <input id="team-chat-file" type="file" multiple hidden>
+        <button type="button" id="team-chat-attach" class="btn ghost" title="Прикрепить файл">📎</button>
+        <textarea id="team-chat-input" rows="1" placeholder="Сообщение… / — вставить задачу">${esc(C.draft)}</textarea>
+        <button class="btn primary" type="submit">Отправить</button>
+        <div class="team-chat-pending">${C.pending.map((f) => `<span>${esc(f.name)} <button type="button" data-file-remove="${esc(f.id)}">×</button></span>`).join('')}</div>
+        <div class="team-chat-task-pick" id="team-chat-task-pick"></div>
+      </form>
+    </section>` : `<section class="team-chat-empty"><div>💬<p>Выберите чат слева</p></div></section>`;
+    main.innerHTML = `<div class="page-head"><div><h1>Чаты команды</h1><div class="sub">Каналы, группы и личные сообщения Mattermost</div></div></div>
+      <div class="team-chat-layout"><aside class="team-chat-list"><div class="team-chat-list-head"><input id="team-chat-search" class="inp" placeholder="Найти чат…" value="${esc(C.filter)}"><button id="team-chat-new" class="btn ghost" type="button" title="Написать коллеге">＋</button></div>
+        <div class="team-chat-items">${channels.map((c) => `<a class="team-chat-item${c.id === channelId ? ' active' : ''}${c.unread ? ' unread' : ''}" href="#/chats/${encodeURIComponent(c.id)}">
+          <span class="team-chat-channel-icon">${c.type === 'O' || c.type === 'P' ? '#' : esc(c.initials || '•')}</span><span><b>${esc(c.name)}</b><small>${esc(chatTypeLabel[c.type] || 'Чат')}${c.lastTime ? ` · ${esc(c.lastTime)}` : ''}</small></span>
+          ${c.mentions ? `<i>@${c.mentions}</i>` : c.unread ? `<i>${c.unread > 99 ? '99+' : c.unread}</i>` : ''}</a>`).join('') || '<div class="empty">Чатов не найдено</div>'}</div>
+      </aside>${compose}</div>`;
+    const input = $('#team-chat-input', main);
+    if (input) {
+      input.focus();
+      input.setSelectionRange(input.value.length, input.value.length);
+      input.oninput = () => { C.draft = input.value; updateChatPicker(input); };
+      input.onkeydown = (e) => {
+        const pick = $('#team-chat-task-pick', main);
+        if (pick && pick.dataset.open === '1' && ['ArrowDown', 'ArrowUp'].includes(e.key)) {
+          e.preventDefault();
+          const max = (C.pickerItems || []).length - 1;
+          C.pickerIndex = Math.max(0, Math.min(max, (C.pickerIndex || 0) + (e.key === 'ArrowDown' ? 1 : -1)));
+          updatePickerSelection(pick);
+        } else if (pick && pick.dataset.open === '1' && ['Enter', 'Tab'].includes(e.key)) {
+          e.preventDefault();
+          const chosen = pick.querySelector(`[data-pick-index="${C.pickerIndex || 0}"]`);
+          if (chosen) chosen.click();
+        } else if (pick && pick.dataset.open === '1' && e.key === 'Escape') {
+          e.preventDefault(); pick.innerHTML = ''; pick.dataset.open = '0';
+        } else if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
+          e.preventDefault();
+          sendTeamChat(channelId);
+        }
+      };
+      if (!C.chatTimer) C.chatTimer = setInterval(async () => {
+        const activeId = decodeURIComponent((location.hash.split('?')[0].split('/')[2] || ''));
+        if (document.hidden || !activeId || !location.hash.startsWith('#/chats/')) return;
+        try { await loadChatPosts(activeId, { silent: true }); await loadChatList(); if (!document.activeElement || document.activeElement.id !== 'team-chat-input') pageChats($('#main'), activeId); } catch (e) { /* next poll retries */ }
+      }, 10000);
+    }
+    const search = $('#team-chat-search', main);
+    if (search) search.oninput = () => { C.filter = search.value; const pos = search.selectionStart; pageChats(main, channelId).then(() => { const next = $('#team-chat-search', main); if (next) { next.focus(); next.setSelectionRange(pos, pos); } }); };
+    if ($('#team-chat-older', main)) $('#team-chat-older', main).onclick = async () => {
+      const cur = C.posts[channelId];
+      if (cur && cur.oldestId) {
+        const stream = $('#team-chat-stream', main);
+        const oldHeight = stream ? stream.scrollHeight : 0;
+        const oldTop = stream ? stream.scrollTop : 0;
+        await loadChatPosts(channelId, { before: cur.oldestId });
+        await pageChats(main, channelId);
+        const next = $('#team-chat-stream', main);
+        if (next) next.scrollTop = oldTop + next.scrollHeight - oldHeight;
+      }
+    };
+    if ($('#team-chat-attach', main)) $('#team-chat-attach', main).onclick = () => $('#team-chat-file', main).click();
+    if ($('#team-chat-file', main)) $('#team-chat-file', main).onchange = async (e) => {
+      const files = [...e.target.files].slice(0, Math.max(0, 5 - C.pending.length));
+      for (const file of files) {
+        try {
+          const res = await fetch(`/api/chats/${encodeURIComponent(channelId)}/files?name=${encodeURIComponent(file.name)}`, { method: 'POST', headers: { 'Content-Type': file.type || 'application/octet-stream' }, body: file });
+          const body = await res.json();
+          if (!res.ok) throw new Error(body.message || 'Не удалось приложить файл');
+          C.pending.push(body);
+        } catch (err) { fail(err); }
+      }
+      e.target.value = ''; pageChats(main, channelId);
+    };
+    $$('[data-file-remove]', main).forEach((b) => { b.onclick = () => { C.pending = C.pending.filter((f) => f.id !== b.dataset.fileRemove); pageChats(main, channelId); }; });
+    $$('.team-chat-thread', main).forEach((b) => { b.onclick = async () => { try { C.thread = await get(`/chats/${encodeURIComponent(channelId)}/threads/${encodeURIComponent(b.dataset.thread)}`); C.reply = { id: b.dataset.thread, author: 'сообщение' }; pageChats(main, channelId); } catch (e) { fail(e); } }; });
+    if ($('#chat-thread-close', main)) $('#chat-thread-close', main).onclick = () => { C.thread = null; C.reply = null; pageChats(main, channelId); };
+    if ($('#chat-cancel-reply', main)) $('#chat-cancel-reply', main).onclick = () => { C.reply = null; pageChats(main, channelId); };
+    if ($('#team-chat-form', main)) $('#team-chat-form', main).onsubmit = (e) => { e.preventDefault(); sendTeamChat(channelId); };
+    if ($('#team-chat-new', main)) $('#team-chat-new', main).onclick = () => openTeamDirect(main);
+    const stream = $('#team-chat-stream', main);
+    if (stream && !data?.loading) stream.scrollTop = stream.scrollHeight;
+  }
+  async function updateChatPicker(input) {
+    const host = $('#team-chat-task-pick');
+    if (!host) return;
+    const beforeCaret = input.value.slice(0, input.selectionStart);
+    const taskMatch = /(?:^|\s)\/([^\s/]*)$/.exec(beforeCaret);
+    const mentionMatch = /(?:^|\s)@([^\s@]*)$/.exec(beforeCaret);
+    if (!taskMatch && !mentionMatch) { host.innerHTML = ''; host.dataset.open = '0'; return; }
+    if (mentionMatch) {
+      if (!S.chat.people) S.chat.people = await get('/chats/people').catch(() => []);
+      const q = mentionMatch[1].toLowerCase();
+      const people = S.chat.people.filter((u) => `${u.name} ${u.username || ''}`.toLowerCase().includes(q)).slice(0, 8);
+      S.chat.pickerItems = people.map((u) => ({ kind: 'mention', user: u }));
+      S.chat.pickerIndex = 0;
+      host.dataset.open = people.length ? '1' : '0';
+      host.innerHTML = people.length ? `<div class="team-chat-pick-list">${people.map((u, i) => `<button type="button" data-pick-index="${i}" data-mention="${esc(u.username || '')}"><b>${esc(u.name)}</b><small>@${esc(u.username || '')}</small></button>`).join('')}</div>` : '<span>Коллеги не найдены</span>';
+      $$('[data-mention]', host).forEach((b) => { b.onclick = () => {
+        const start = input.selectionStart;
+        const prefix = input.value.slice(0, start).replace(/(?:^|\s)@[^\s@]*$/, (m) => m.startsWith(' ') ? ' ' : '');
+        const link = `@${b.dataset.mention} `;
+        input.value = `${prefix}${link}${input.value.slice(start)}`;
+        input.focus(); input.setSelectionRange(prefix.length + link.length, prefix.length + link.length);
+        S.chat.draft = input.value; host.innerHTML = ''; host.dataset.open = '0';
+      }; });
+      return;
+    }
+    if (!S.chat.tasks) S.chat.tasks = await get('/tasks').catch(() => []);
+    const q = taskMatch[1].toLowerCase();
+    const tasks = S.chat.tasks.filter((t) => !q || `${t.title} ${t.project_name} ${t.assignee_name || ''}`.toLowerCase().includes(q)).slice(0, 8);
+    S.chat.pickerItems = tasks.map((t) => ({ kind: 'task', task: t }));
+    S.chat.pickerIndex = 0;
+    host.dataset.open = tasks.length ? '1' : '0';
+    host.innerHTML = tasks.length ? `<div class="team-chat-pick-list">${tasks.map((t, i) => `<button type="button" data-pick-index="${i}" data-task-link="${esc(t.id)}" data-task-title="${esc(t.title)}" data-project-id="${esc(t.project_id)}"><b>${esc(t.title)}</b><small>${esc(t.project_name)} · ${esc(chatTaskStatus(t.status))}${t.due_date ? ` · до ${esc(t.due_date)}` : ''}</small></button>`).join('')}</div>
+      <div class="team-chat-pick-preview"><small>ЗАДАЧА</small><b>${esc(tasks[0].title)}</b><span>${esc(tasks[0].project_name)} · ${esc(chatTaskStatus(tasks[0].status))}</span>${tasks[0].due_date ? `<span>Срок: ${esc(tasks[0].due_date)}</span>` : ''}${tasks[0].assignee_name ? `<span>Ответственный: ${esc(tasks[0].assignee_name)}</span>` : ''}</div>` : '<span>Задачи не найдены</span>';
+    $$('[data-task-link]', host).forEach((b) => { b.onclick = () => {
+      const start = input.selectionStart;
+      const prefix = input.value.slice(0, start).replace(/(?:^|\s)\/[^\s/]*$/, (m) => m.startsWith(' ') ? ' ' : '');
+      const suffix = input.value.slice(start);
+      const link = `[${b.dataset.taskTitle}](#/p/${b.dataset.projectId}/tasks?task=${b.dataset.taskLink})`;
+      input.value = `${prefix}${link}${suffix ? ' ' + suffix : ''}`;
+      input.focus(); input.setSelectionRange(prefix.length + link.length, prefix.length + link.length);
+      S.chat.draft = input.value; host.innerHTML = ''; host.dataset.open = '0';
+    }; });
+    updatePickerSelection(host);
+  }
+  function updatePickerSelection(host) {
+    const items = S.chat.pickerItems || [];
+    const selected = items[S.chat.pickerIndex || 0];
+    $$('[data-pick-index]', host).forEach((b) => b.classList.toggle('selected', Number(b.dataset.pickIndex) === (S.chat.pickerIndex || 0)));
+    if (selected && selected.kind === 'task') {
+      const t = selected.task;
+      const preview = $('.team-chat-pick-preview', host);
+      if (preview) preview.innerHTML = `<small>ЗАДАЧА</small><b>${esc(t.title)}</b><span>${esc(t.project_name)} · ${esc(chatTaskStatus(t.status))}</span>${t.due_date ? `<span>Срок: ${esc(t.due_date)}</span>` : ''}${t.assignee_name ? `<span>Ответственный: ${esc(t.assignee_name)}</span>` : ''}`;
+    }
+  }
+  async function sendTeamChat(channelId) {
+    const C = S.chat;
+    const input = $('#team-chat-input');
+    const text = String(input ? input.value : C.draft).trim();
+    if (!text && !C.pending.length) return;
+    const body = { text, rootId: C.reply && C.reply.id || '', fileIds: C.pending.map((f) => f.id) };
+    try {
+      await post(`/chats/${encodeURIComponent(channelId)}/posts`, body);
+      C.draft = ''; C.pending = []; C.reply = null; C.thread = null;
+      await loadChatPosts(channelId); await loadChatList();
+      pageChats($('#main'), channelId);
+    } catch (err) { fail(err); }
+  }
+  async function openTeamDirect(main) {
+    try {
+      if (!S.chat.people) S.chat.people = await get('/chats/people');
+      const people = S.chat.people;
+      if (!people.length) return toast('В Mattermost не найдено коллег', true);
+      const dlg = modal('Написать коллеге', `<label class="f">Коллега<select id="chat-person" class="inp">${people.map((u) => `<option value="${esc(u.id)}">${esc(u.name)}</option>`).join('')}</select></label><div class="modal-foot"><button id="chat-open-direct" class="btn primary" type="button">Открыть чат</button></div>`);
+      $('#chat-open-direct', dlg.el).onclick = async () => {
+        try { const r = await post('/chats/direct', { userId: $('#chat-person', dlg.el).value }); dlg.close(); location.hash = `#/chats/${encodeURIComponent(r.id)}`; }
+        catch (e) { fail(e); }
+      };
+    } catch (err) { fail(err); }
+  }
+
   async function route() {
     const main = $('#main');
     if (!main) return;
@@ -205,6 +453,7 @@
     try {
       if (!parts[0]) await pageOverview(main);
       else if (parts[0] === 'tasks') await pageTasks(main);
+      else if (parts[0] === 'chats') await pageChats(main, parts[1] || '');
       else if (parts[0] === 'seo') await pageSeoAll(main);
       else if (parts[0] === 'geo') await pageGeoAll(main);
       else if (parts[0] === 'team') await pageTeam(main);
@@ -831,6 +1080,12 @@
     $$('#aseg button', body).forEach((b) => { b.onclick = () => { area = b.dataset.a; $$('#aseg button', body).forEach((x) => x.classList.toggle('active', x === b)); draw(); }; });
     $('#nt').onclick = () => taskModal({ project_id: p.id }, () => tabTasks(body, p));
     draw();
+    const linkedTaskId = Number(hashQuery().get('task'));
+    const linkedTask = linkedTaskId && tasks.find((t) => Number(t.id) === linkedTaskId);
+    if (linkedTask && !body.dataset.openedChatTask) {
+      body.dataset.openedChatTask = '1';
+      taskModal(linkedTask, () => tabTasks(body, p));
+    }
   }
 
   let taskScope = 'me';
@@ -1578,10 +1833,14 @@
     [S.meta, S.users] = await Promise.all([get('/meta'), get('/users')]);
     await loadProjects();
     shell();
+    loadChatList().catch(() => {});
     get('/tasks?open=1&assignee=me').then((t) => { const el = $('#mytasks'); if (el && t.length) { el.textContent = t.length; el.classList.remove('hidden'); } }).catch(() => {});
     route();
   }
 
   window.addEventListener('hashchange', () => { if (S.me) route(); });
+  setInterval(() => {
+    if (S.me && !document.hidden) loadChatList().catch(() => {});
+  }, 60000);
   get('/me').then((r) => { S.me = r.user; return boot(); }).catch(() => renderLogin());
 })();
