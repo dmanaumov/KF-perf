@@ -11,6 +11,7 @@ const geo = require('../geo');
 const connectors = require('../connectors');
 const settings = require('../settings');
 const payments = require('../payments');
+const activity = require('../activity');
 const { PLATFORMS, BY_ID, AREAS, TASK_STATUSES } = require('../platforms');
 const { today, monthStart, monthEnd, isDate, addDays } = require('../dates');
 
@@ -19,6 +20,12 @@ const wrap = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).cat
 const bad = (res, message, code = 400) => res.status(code).json({ error: 'bad_request', message });
 const arr = (v) => (Array.isArray(v) ? v : String(v || '').split(/\n|,/)).map((s) => String(s).trim()).filter(Boolean);
 const numOrNull = (v) => (v === '' || v === null || v === undefined || !Number.isFinite(+v) ? null : +v);
+const logActivityAfterResponse = (res, user, event, label = 'событие') => {
+  res.once('finish', () => {
+    if (res.statusCode < 200 || res.statusCode >= 300) return;
+    activity.enqueue(user, event).catch((err) => console.error(`[my-activity] ${label}:`, err.message));
+  });
+};
 
 // ---------- auth ----------
 r.post('/login', wrap(async (req, res) => {
@@ -27,14 +34,49 @@ r.post('/login', wrap(async (req, res) => {
   try {
     const { user, mmToken } = await auth.login(String(login).trim(), String(password));
     await auth.createSession(res, user, mmToken);
+    activity.enqueue(user, {
+      module: 'access', action: 'session.login', entity_type: 'session', entity_label: 'Вход в KR-perf',
+    }).catch((err) => console.error('[my-activity] вход:', err.message));
     res.json({ user });
   } catch (err) {
     res.status(401).json({ error: 'login_failed', message: err.message });
   }
 }));
-r.post('/logout', wrap(async (req, res) => { await auth.destroySession(req, res); res.json({ ok: true }); }));
+r.post('/logout', wrap(async (req, res) => {
+  await auth.destroySession(req, res);
+  res.json({ ok: true });
+}));
 
 r.use(auth.requireUser);
+r.use((req, res, next) => {
+  if (!['POST', 'PUT', 'DELETE'].includes(req.method)) return next();
+  const taskMatch = /^\/tasks\/(\d+)\/?$/.exec(req.path);
+  const taskBefore = taskMatch
+    ? db.one('SELECT t.*, p.name AS project_name FROM tasks t JOIN projects p ON p.id=t.project_id WHERE t.id=$1', [taskMatch[1]]).catch(() => null)
+    : Promise.resolve(null);
+  const json = res.json;
+  res.json = function captureActivityResult(body) {
+    req._activityResponse = body;
+    return json.call(this, body);
+  };
+  res.once('finish', async () => {
+    if (res.statusCode < 200 || res.statusCode >= 300 || (req._activityResponse && req._activityResponse.ok === false)) return;
+    try {
+      const priorTask = await taskBefore;
+      const events = activity.eventForRequest(req, priorTask);
+      for (const event of events) {
+        if (event.projectId && !event.projectName) {
+          const project = await db.one('SELECT name FROM projects WHERE id=$1', [event.projectId]);
+          event.projectName = project && project.name;
+        }
+        activity.enqueue(req.user, event).catch((err) => console.error('[my-activity] событие:', err.message));
+      }
+    } catch (err) {
+      console.error('[my-activity] событие:', err.message);
+    }
+  });
+  next();
+});
 
 r.get('/me', (req, res) => res.json({ user: req.user }));
 r.put('/me/onboarding', wrap(async (req, res) => {
@@ -278,6 +320,10 @@ r.get(`${P}/compare`, loadProject, wrap(async (req, res) => {
 r.get(`${P}/compare.pdf`, loadProject, wrap(async (req, res) => {
   const q = compareParams(req);
   if (q.error) return bad(res, q.error);
+  logActivityAfterResponse(res, req.user, {
+    module: 'campaigns', action: 'report.exported', entity_type: 'report',
+    entity_label: 'Сравнение рекламных гипотез', project_id: String(req.project.id), project_name: req.project.name,
+  }, 'экспорт отчёта');
   await require('../report').sendCompare(res, req.project, { ...q, currency: String(req.query.cur || '').slice(0, 10) });
 }));
 
@@ -286,6 +332,10 @@ r.get(`${P}/report.pdf`, loadProject, wrap(async (req, res) => {
   const to = isDate(req.query.to) ? req.query.to : today();
   const from = isDate(req.query.from) ? req.query.from : monthStart(to);
   if (from > to) return bad(res, 'Неверный период');
+  logActivityAfterResponse(res, req.user, {
+    module: 'campaigns', action: 'report.exported', entity_type: 'report',
+    entity_label: 'PDF-отчёт по проекту', project_id: String(req.project.id), project_name: req.project.name,
+  }, 'экспорт отчёта');
   await require('../report').send(res, req.project, { from, to, ad: String(req.query.ad || '').slice(0, 300), currency: String(req.query.cur || '').slice(0, 10) });
 }));
 

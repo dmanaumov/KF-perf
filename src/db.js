@@ -59,6 +59,8 @@ CREATE TABLE IF NOT EXISTS project_members (
   PRIMARY KEY (project_id, user_id)
 );
 
+-- Аудит входов, посещённых разделов и важных действий. Тексты сообщений,
+-- содержимое форм, пароли и секреты сюда не пишутся.
 -- План на месяц: platform = '' — по проекту в целом
 CREATE TABLE IF NOT EXISTS plans (
   project_id INT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
@@ -114,6 +116,18 @@ CREATE TABLE IF NOT EXISTS sync_runs (
   rows INT,
   error TEXT
 );
+
+-- Durable outbox для доставки рабочих событий в MY. Успешно принятые события
+-- удаляются; при временном сбое остаются на повторную отправку.
+CREATE TABLE IF NOT EXISTS my_activity_outbox (
+  event_id TEXT PRIMARY KEY,
+  payload JSONB NOT NULL,
+  attempts INT NOT NULL DEFAULT 0,
+  next_attempt_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  last_error TEXT,
+  queued_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS my_activity_outbox_pending ON my_activity_outbox (next_attempt_at, queued_at);
 
 CREATE TABLE IF NOT EXISTS tasks (
   id SERIAL PRIMARY KEY,

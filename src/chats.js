@@ -1,6 +1,7 @@
 const config = require('./config');
 const db = require('./db');
 const mm = require('./mm');
+const activity = require('./activity');
 
 const DAY = 86400000;
 const MAX_FILES = 5;
@@ -114,6 +115,12 @@ async function send(session, channelId, { text, rootId, fileIds }) {
   if (!message && !ids.length) throw Object.assign(new Error('Пустое сообщение'), { status: 400 });
   if (message.length > 16000) throw Object.assign(new Error('Слишком длинное сообщение'), { status: 400 });
   await mm.createPost(session.mmToken, { channelId, message, rootId: rootId || '', fileIds: ids });
+  activity.enqueue(session.user, {
+    module: 'chats',
+    action: rootId ? 'conversation.reply_sent' : 'conversation.message_sent',
+    entity_type: 'conversation',
+    entity_id: String(channelId),
+  }).catch((err) => console.error('[my-activity] сообщение в чате:', err.message));
   return posts(session, channelId);
 }
 

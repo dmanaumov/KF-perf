@@ -48,6 +48,7 @@ app.use((err, req, res, next) => {
 (async () => {
   await db.init();
   await require('./settings').load();
+  require('./activity').start();
   await require('./payments').recalcAll();
   if (config.seedDemo) await require('./seed').seedIfEmpty();
   if (!config.appSecret) console.warn('[warn] APP_SECRET не задан — подключения с токенами работать не будут');

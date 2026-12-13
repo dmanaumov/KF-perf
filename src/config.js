@@ -27,6 +27,8 @@ module.exports = {
   kfMyUrl: (process.env.KF_MY_URL || '').replace(/\/+$/, ''),
   kfMyApiKey: process.env.KF_MY_API_KEY || '',
   kfMyDirection: process.env.KF_MY_DIRECTION || 'PERF',
+  myActivityUrl: (process.env.MY_ACTIVITY_URL || process.env.KF_MY_URL || 'https://my.kontentferma.com').replace(/\/+$/, ''),
+  myActivityToken: process.env.MY_ACTIVITY_TOKEN || '',
   // Аварийный локальный вход (логин "admin"), если Mattermost недоступен.
   localAdminPassword: process.env.LOCAL_ADMIN_PASSWORD || '',
   sessionTtlHours: int(process.env.SESSION_TTL_HOURS, 24 * 7),
