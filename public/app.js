@@ -34,18 +34,25 @@
   }
   const fail = (e) => toast(e.message || String(e), true);
 
+  const readKoteState = (key) => { try { return sessionStorage.getItem(key); } catch (e) { return null; } };
+  const saveKoteState = (key, value) => { try { sessionStorage.setItem(key, value); } catch (e) { /* private mode */ } };
+  let activeKoteMessage = '';
+  function nextKoteMessage() {
+    const messages = window.KF_KOTE_MESSAGES || ['Крутые результаты даются только крутой команде. Ты — важная её часть.'];
+    const last = readKoteState('kf-kote-last-message');
+    const choices = messages.length > 1 ? messages.filter((x) => x !== last) : messages;
+    activeKoteMessage = choices[Math.floor(Math.random() * choices.length)] || messages[0];
+    saveKoteState('kf-kote-last-message', activeKoteMessage);
+    saveKoteState('kf-kote-active-message', activeKoteMessage);
+    return activeKoteMessage;
+  }
+  function currentKoteMessage() {
+    activeKoteMessage = activeKoteMessage || readKoteState('kf-kote-active-message') || nextKoteMessage();
+    return activeKoteMessage;
+  }
+
   function showKoteMotivation() {
     if ($('.kote-motivation-backdrop')) return;
-    const messages = window.KF_KOTE_MESSAGES || ['Крутые результаты даются только крутой команде. Ты — важная её часть.'];
-    const readGreetingState = (key) => { try { return sessionStorage.getItem(key); } catch (e) { return null; } };
-    const saveGreetingState = (key, value) => { try { sessionStorage.setItem(key, value); } catch (e) { /* private mode */ } };
-    const pickMessage = () => {
-      const last = readGreetingState('kf-kote-last-message');
-      const options = messages.length > 1 ? messages.filter((x) => x !== last) : messages;
-      const next = options[Math.floor(Math.random() * options.length)] || messages[0];
-      saveGreetingState('kf-kote-last-message', next);
-      return next;
-    };
     const overlay = document.createElement('div');
     overlay.className = 'kote-motivation-backdrop';
     overlay.innerHTML = `<section class="kote-motivation" role="dialog" aria-modal="true" aria-labelledby="kote-title">
@@ -58,11 +65,10 @@
       <div class="kote-motivation-copy">
         <span class="kote-motivation-eyebrow">ТВОЯ КОМАНДА НА ТВОЕЙ СТОРОНЕ</span>
         <h2 id="kote-title">Двигаем хорошее<br>вместе.</h2>
-        <p id="kote-message-text">${esc(pickMessage())}</p>
+        <p id="kote-message-text">${esc(currentKoteMessage())}</p>
         <div class="kote-motivation-line">Реклама <i>•</i> стратегия <i>•</i> рост</div>
         <div class="kote-motivation-actions">
-          <button type="button" class="btn primary" id="kote-another">Ещё одна фраза ✨</button>
-          <button type="button" class="btn ghost" id="kote-done">Вперёд!</button>
+          <button type="button" class="btn primary" id="kote-done">Вперёд!</button>
         </div>
       </div>
     </section>`;
@@ -76,27 +82,33 @@
     overlay.addEventListener('mousedown', (event) => { if (event.target === overlay) close(); });
     $('.kote-motivation-close', overlay).onclick = close;
     $('#kote-done', overlay).onclick = close;
-    $('#kote-another', overlay).onclick = () => { $('#kote-message-text', overlay).textContent = pickMessage(); };
     document.addEventListener('keydown', onKey);
     document.body.style.overflow = 'hidden';
     document.body.appendChild(overlay);
     $('.kote-motivation-close', overlay).focus();
   }
 
-  function maybeShowKoteWelcome({ explicitLogin = false, userId = '' } = {}) {
-    if (S.me && !S.me.onboarding_completed_at) return;
+  function maybeShowKoteWelcome({ explicitLogin = false, userId = '', keepCurrent = false } = {}) {
+    if (S.me && !S.me.onboarding_completed_at) {
+      if (explicitLogin && !activeKoteMessage) nextKoteMessage();
+      return;
+    }
     const day = new Date().toISOString().slice(0, 10);
     const key = `kf-kote-welcome:${userId}:${day}`;
     if (explicitLogin) {
       try { sessionStorage.setItem(key, '1'); } catch (e) { /* private mode */ }
-      if (Math.random() < 0.78) window.setTimeout(showKoteMotivation, 450);
+      if (!keepCurrent || !currentKoteMessage()) nextKoteMessage();
+      window.setTimeout(showKoteMotivation, 450);
       return;
     }
     try {
       if (sessionStorage.getItem(key)) return;
       sessionStorage.setItem(key, '1');
     } catch (e) { /* private mode: use one random welcome on this load */ }
-    if (Math.random() < 0.48) window.setTimeout(showKoteMotivation, 650);
+    if (Math.random() < 0.48) {
+      if (!currentKoteMessage()) nextKoteMessage();
+      window.setTimeout(showKoteMotivation, 650);
+    }
   }
 
   const HELP_TOUR = [
@@ -261,10 +273,12 @@
     const complete = async (button) => {
       if (button) { button.disabled = true; button.textContent = 'Сохраняю…'; }
       try {
+        const firstCompletion = !S.me.onboarding_completed_at;
         const r = await put('/me/onboarding', {});
         S.me.onboarding_completed_at = r.completed_at || new Date().toISOString();
         close();
         toast('Обучение пройдено — хорошей работы!');
+        if (firstCompletion) maybeShowKoteWelcome({ explicitLogin: true, userId: S.me.id, keepCurrent: true });
       } catch (err) {
         if (button) { button.disabled = false; button.textContent = 'Завершить обучение'; }
         fail(err);
