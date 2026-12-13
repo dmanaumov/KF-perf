@@ -107,6 +107,7 @@
       text: 'Здесь собраны проекты, реклама, результаты, задачи и командное общение. За пару минут покажу, где что находится и с чего начать.',
       target: null,
       icon: '🚀',
+      demo: 'overview',
     },
     {
       section: 'ОБЗОР',
@@ -116,6 +117,7 @@
       route: '#/',
       target: () => $('[data-nav="home"]'),
       icon: '📊',
+      demo: 'overview',
     },
     {
       section: 'ПРОЕКТЫ',
@@ -124,6 +126,7 @@
       text: 'Нажми на проект, чтобы открыть его кабинет. Если списка пока нет, руководитель может создать проект кнопкой «＋ Новый проект». Специалист видит только доступные ему проекты.',
       target: () => $('#navp .nav-project') || $('#addp') || $('#navp'),
       icon: '📁',
+      demo: 'projects',
     },
     {
       section: 'ОТЧЁТЫ',
@@ -136,6 +139,7 @@
       },
       target: () => $('#ptabs [data-t="campaigns"]') || $('#navp .nav-project') || $('#addp') || $('#navp'),
       icon: '📈',
+      demo: 'reports',
     },
     {
       section: 'ДАННЫЕ',
@@ -148,6 +152,7 @@
       },
       target: () => $('#ptabs [data-t="channels"]') || $('#navp .nav-project') || $('#addp') || $('#navp'),
       icon: '🔌',
+      demo: 'channels',
     },
     {
       section: 'ЗАДАЧИ',
@@ -157,6 +162,7 @@
       route: '#/tasks',
       target: () => $('[data-nav="tasks"]'),
       icon: '✅',
+      demo: 'tasks',
     },
     {
       section: 'КОМАНДА',
@@ -165,6 +171,7 @@
       text: 'Каналы и личные сообщения синхронизированы с Mattermost. Используй @ для упоминания коллеги, / — чтобы вставить задачу, а «Ответить в тред» — для обсуждения по теме.',
       target: () => $('[data-nav="chats"]'),
       icon: '💬',
+      demo: 'chat',
     },
     {
       section: 'РОСТ',
@@ -174,6 +181,7 @@
       route: () => S.projects.some((p) => (p.services || []).includes('geo')) ? '#/geo' : '#/seo',
       target: () => $('[data-nav="geo"]') || $('[data-nav="seo"]'),
       icon: '🔎',
+      demo: 'growth',
     },
     {
       section: 'ПОМОЩЬ',
@@ -182,8 +190,45 @@
       text: 'Нажми «?» в любой момент, чтобы пройти обучение ещё раз. Раздел «Подключения» объясняет, где получить ключи, а руководитель может настроить общие сервисы.',
       target: () => $('[data-help-tour]'),
       icon: '❔',
+      demo: 'help',
     },
   ];
+
+  const HELP_TOUR_DEMOS = {
+    overview: `<div class="td-top"><span>Обзор команды</span><i>Этот месяц⌄</i></div>
+      <div class="td-kpis"><div><small>Расход</small><b>₽ 480 000</b><em>план 85%</em></div><div><small>Лиды</small><b>326</b><em>+12%</em></div><div><small>CPL</small><b>₽ 1 472</b><em>в пределах цели</em></div></div>
+      <div class="td-chart"><small>Динамика за месяц</small><div class="td-bars"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div></div>
+      <div class="td-alert">● <span><b>Сигнал:</b> проекту нужен новый отчёт</span></div>`,
+    projects: `<div class="td-sidebar"><b>КОНТЕНТФЕРМА</b><span>Обзор</span><span>Задачи</span><span class="active">Проекты</span>
+      <div class="td-project"><i></i><span><b>Сеть клиник</b><small>Реклама · SEO</small></span></div>
+      <div class="td-project"><i></i><span><b>Онлайн-магазин</b><small>Performance</small></span></div>
+      <div class="td-project"><i></i><span><b>B2B-сервис</b><small>GEO · Реклама</small></span></div></div>
+      <div class="td-hint">Выбери проект слева — откроется его рабочее пространство.</div>`,
+    reports: `<div class="td-top"><span>Сеть клиник</span><i>01–30 июня⌄</i></div>
+      <div class="td-tabs"><span class="active">Сводка</span><span>Кампании</span><span>Задачи</span></div>
+      <div class="td-kpis"><div><small>Расход</small><b>₽ 248 000</b><em>−4%</em></div><div><small>Заявки</small><b>184</b><em>+18%</em></div><div><small>Стоимость заявки</small><b>₽ 1 348</b><em>цель ₽ 1 500</em></div></div>
+      <div class="td-chart"><small>Расход и заявки по дням</small><div class="td-bars"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div></div>`,
+    channels: `<div class="td-top"><span>Каналы и данные</span><i>＋ Подключить</i></div>
+      <div class="td-connector"><b>Яндекс Директ</b><span class="ok">● Данные обновлены</span></div>
+      <div class="td-connector"><b>Google Sheets · лиды</b><span class="ok">● 248 строк</span></div>
+      <div class="td-connector"><b>Google Sheets · расходы</b><span class="wait">● Нужна настройка</span></div>
+      <div class="td-hint">Здесь подключаются источники, план и платежи проекта.</div>`,
+    tasks: `<div class="td-kanban"><div><b>В планах</b><span>Обновить медиаплан</span><span>Собрать гипотезы</span></div>
+      <div><b>В работе</b><span class="selected">Запустить кампанию</span><span>Проверить лиды</span></div>
+      <div><b>Сделано</b><span>Подготовить отчёт</span></div></div>
+      <div class="td-hint">Ответственный · срок · статус — всё видно на карточке.</div>`,
+    chat: `<div class="td-chat"><aside><b>КАНАЛЫ</b><span class="active"># performance</span><span># общий</span><span>Личные сообщения</span></aside>
+      <div class="td-chat-main"><small>Ирина · 10:42</small><p>Проверила кампанию — CPL уже ниже цели 🙌</p><div class="mine">Отлично! Добавлю задачу в тред.</div><div class="td-compose">Сообщение… <b>/</b> задача · <b>@</b> коллега　➤</div></div></div>`,
+    growth: `<div class="td-growth"><div><small>SEO · Яндекс</small><b>18 из 32</b><span>запросов в ТОП-10</span><div class="td-rank">ТОП 3　ТОП 10　ТОП 30</div></div>
+      <div><small>GEO · AI-ассистенты</small><b>42%</b><span>ответов упоминают бренд</span><div class="td-ai"><i>ChatGPT</i><i>Gemini</i><i>Perplexity</i></div></div></div>
+      <div class="td-hint">SEO — позиции в поиске. GEO — видимость бренда в ответах AI.</div>`,
+    help: `<div class="td-help"><span class="td-question">?</span><div><b>Помощь и обучение</b><small>Повторить тур · инструкции · подключение сервисов</small></div></div>
+      <div class="td-hint">Кнопка «?» всегда остаётся внизу справа.</div>`,
+  };
+
+  function helpTourDemo(id) {
+    return `<div class="help-tour-demo"><div class="help-tour-demo-label">УПРОЩЁННЫЙ ПРИМЕР ЭКРАНА</div><div class="help-tour-demo-window">${HELP_TOUR_DEMOS[id] || ''}</div></div>`;
+  }
 
   function showHelpTour({ mandatory = false } = {}) {
     if ($('.help-tour-backdrop')) return;
@@ -234,11 +279,14 @@
           <button type="button" class="help-tour-close" aria-label="Закрыть обучение">×</button></header>
         <div class="help-tour-progress"><span style="width:${Math.round(((stepIndex + 1) / HELP_TOUR.length) * 100)}%"></span></div>
         <div class="help-tour-content">
-          <span class="help-tour-section">${esc(step.section)} · ШАГ ${stepIndex + 1} ИЗ ${HELP_TOUR.length}</span>
-          <div class="help-tour-icon">${step.icon}</div>
-          <h2 id="help-tour-title">${esc(step.title)}</h2>
-          <p>${esc(step.text)}</p>
-          <div class="help-tour-where"><small>ГДЕ НАЙТИ</small><b>${esc(step.where)}</b></div>
+          <div class="help-tour-copy">
+            <span class="help-tour-section">${esc(step.section)} · ШАГ ${stepIndex + 1} ИЗ ${HELP_TOUR.length}</span>
+            <div class="help-tour-icon">${step.icon}</div>
+            <h2 id="help-tour-title">${esc(step.title)}</h2>
+            <p>${esc(step.text)}</p>
+            <div class="help-tour-where"><small>ГДЕ НАЙТИ</small><b>${esc(step.where)}</b></div>
+          </div>
+          ${helpTourDemo(step.demo)}
         </div>
         <footer class="help-tour-actions">
           <button type="button" class="btn ghost" id="help-tour-back" ${stepIndex === 0 ? 'disabled' : ''}>← Назад</button>
