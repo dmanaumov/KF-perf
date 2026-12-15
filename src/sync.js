@@ -39,7 +39,7 @@ async function upsertRows(integration, rows, { replace = false } = {}) {
 
 const running = new Set();
 
-async function syncIntegration(id, { dateFrom, dateTo } = {}) {
+async function syncIntegration(id, { dateFrom, dateTo, skipLeadPush = false } = {}) {
   if (running.has(id)) throw new Error('Синхронизация уже идёт');
   const integ = await db.one('SELECT * FROM integrations WHERE id=$1', [id]);
   if (!integ) throw new Error('Подключение не найдено');
@@ -55,7 +55,7 @@ async function syncIntegration(id, { dateFrom, dateTo } = {}) {
     const rows = await conn.fetchStats(secrets.decrypt(integ.credentials_enc), integ.settings || {}, from, to);
     const n = await upsertRows(integ, rows, { replace: !!conn.replace });
     let salesPush = null;
-    if (integ.platform === 'gsheet' && (integ.settings || {}).role === 'leads' && rows.leads && rows.leads.length) {
+    if (!skipLeadPush && integ.platform === 'gsheet' && (integ.settings || {}).role === 'leads' && rows.leads && rows.leads.length) {
       salesPush = await sales.pushLeads(project, rows.leads, { sheetKey: integ.settings.url || `integration:${integ.id}` });
     }
     await db.q("UPDATE integrations SET status='ok', last_sync_at=now(), last_error=NULL WHERE id=$1", [id]);

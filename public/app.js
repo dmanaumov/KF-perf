@@ -1726,28 +1726,34 @@
         const headers = (preview.headers || []).filter(Boolean);
         const optHeader = (v) => `<option value="${esc(v)}">${esc(v)}</option>`;
         const sourceValues = (v) => Array.isArray(v) ? v.filter(Boolean) : v ? [v] : [];
+        const isTransitionHeader = (header) => {
+          const n = String(header || '').toLowerCase().replace(/ё/g, 'е').replace(/[_-]+/g, ' ').replace(/\s+/g, ' ').trim();
+          return /^(link clicks?|messaging conversations? started|целевые переходы|переходы по ссылке|клики по ссылке)(\s|$)/.test(n);
+        };
         const autoStatHeader = (field) => headers.find((h) => {
           const n = String(h || '').toLowerCase().replace(/ё/g, 'е').replace(/[_-]+/g, ' ').replace(/\s+/g, ' ').trim();
-          return field === 'transitions'
-             ? /^(link clicks?|messaging conversations? started|целевые переходы|переходы по ссылке|клики по ссылке)(\s|$)/.test(n)
-            : /^(лид(ы|ов)?|заявк(и|ок)?|leads?|results?|результаты|количество лидов|кол во лидов|обращения|конверсии)(\s|$)/.test(n);
+          return field === 'transitions' ? isTransitionHeader(h) : /^(лид(ы|ов)?|заявк(и|ок)?|leads?|results?|результаты|количество лидов|кол во лидов|обращения|конверсии)(\s|$)/.test(n);
         });
         const statSelect = (field, value, options) => `<div class="stat-map-row">
           <select class="inp" data-stat-map="${field}" aria-label="Колонка для ${field === 'leads' ? 'лидов' : 'целевых переходов'}">
             <option value="">— не выбрана —</option>
             ${options.map((h) => `<option value="${esc(h)}" ${h === value ? 'selected' : ''}>${esc(h)}</option>`).join('')}
           </select>
-          <button type="button" class="btn ghost sm" data-remove-stat-map="${field}" aria-label="Убрать колонку">−</button>
+          ${field === 'leads' ? '<button type="button" class="btn ghost sm" data-remove-stat-map="leads" aria-label="Убрать колонку лидов">−</button>' : ''}
         </div>`;
         const statRows = STAT_FIELDS.map(([field, label]) => {
-          const saved = sourceValues(prev[field]);
-          const values = saved.length ? saved : [autoStatHeader(field) || ''];
+          const savedRaw = sourceValues(prev[field]);
+          const preferred = autoStatHeader(field);
+          const saved = field === 'transitions' && savedRaw.length
+            ? [savedRaw.find(isTransitionHeader) || preferred || savedRaw[0]]
+            : savedRaw;
+          const values = saved.length ? saved : [preferred || ''];
           const options = [...new Set([...headers, ...saved])];
           return `<div class="stat-map-field"><div class="stat-map-head"><b>${label}</b>
-              <button type="button" class="btn ghost sm" data-add-stat-map="${field}">＋ Добавить колонку</button></div>
+              ${field === 'leads' ? '<button type="button" class="btn ghost sm" data-add-stat-map="leads">＋ Добавить колонку</button>' : '<span class="stat-map-single">одна исходная колонка</span>'}</div>
             <div class="stat-map-list" data-stat-list="${field}">${values.map((v) => statSelect(field, v, options)).join('')}</div>
-             <div class="faint stat-map-help">${field === 'leads' ? 'Выбранные колонки суммируются как количество лидов.' : 'Переходы читаются из Link Clicks или Messaging Conversations Started; если столбца нет — считаем 0.'}</div>
-          </div>`;
+              <div class="faint stat-map-help">${field === 'leads' ? 'Выбранные колонки суммируются как количество лидов.' : 'Переходы берём из одной колонки: Link Clicks или Messaging Conversations Started. Если её нет — 0.'}</div>
+            </div>`;
         }).join('');
         const rows = LEAD_FIELDS.map(([field, label]) => `<tr>
           <td class="strong">${esc(label)}</td>
@@ -1786,7 +1792,7 @@
               STAT_FIELDS.forEach(([field]) => {
                 const values = $$(`select[data-stat-map="${field}"]`, el).map((s) => String(s.value || '').trim()).filter(Boolean);
                 const unique = [...new Set(values)];
-                if (unique.length) map[field] = unique;
+                if (unique.length) map[field] = field === 'transitions' ? unique.slice(0, 1) : unique;
               });
               $('#fm-save', el).disabled = true;
               $('#fm-save', el).textContent = 'Сохраняю…';
@@ -1801,8 +1807,10 @@
                   d.leads.lead_defaults = r.lead_defaults || defaults;
                   const cnt = $('#leads-map-count', box);
                   if (cnt) cnt.textContent = `${Object.keys(d.leads.field_map || {}).length + Object.keys(d.leads.lead_defaults || {}).length} полей`;
-                  toast('Сопоставление сохранено');
+                  if (r.refresh && r.refresh.ok) toast(`Сопоставление сохранено · строк: ${F.int(r.refresh.rows)} · целевые переходы: ${F.int(r.refresh.transitions)}`);
+                  else toast(`Сопоставление сохранено, но таблицу не удалось перечитать${r.refresh && r.refresh.error ? `: ${r.refresh.error}` : ''}`, true);
                   close();
+                  onSaved();
                 })
                 .catch(fail)
                 .finally(() => {

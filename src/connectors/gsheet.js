@@ -144,6 +144,7 @@ const ALIASES = {
   query: ['query', 'запрос', 'search_query'],
 };
 const norm = (h) => String(h || '').toLowerCase().replace(/ё/g, 'е').replace(/[,()₽*:]/g, ' ').replace(/\s+/g, ' ').trim();
+const TRANSITION_HEADER = /^(link clicks?|messaging conversations? started|целевые переходы|переходы по ссылке|клики по ссылке)(\s|$)/;
 
 function mapHeader(head, role = 'spend') {
   const h = head.map(norm);
@@ -274,7 +275,15 @@ function toRows(text, settings = {}) {
   if (fixedDate && !fixedDateNow && !fixedDateValue) throw new Error('Для поля «Метка времени» указано невалидное значение');
   const head = table[headIdx].map((h) => String(h || '').trim());
   Object.entries(fieldMap).forEach(([field, rawHeaders]) => {
-    const headers = Array.isArray(rawHeaders) ? rawHeaders : [rawHeaders];
+    let headers = [...new Set((Array.isArray(rawHeaders) ? rawHeaders : [rawHeaders]).map((h) => String(h || '').trim()).filter(Boolean))];
+    // Переходы — одна целевая метрика, а не сумма нескольких похожих кликовых
+    // колонок. Невалидный старый маппинг вроде Clicks (All) игнорируем, чтобы
+    // автоопределение взяло Link Clicks / Messaging Conversations Started.
+    if (field === 'transitions') {
+      const canonical = headers.find((header) => TRANSITION_HEADER.test(norm(header)));
+      headers = canonical ? [canonical] : [];
+    }
+    if (!headers.length) return;
     const indexes = headers.map((header) => head.findIndex((h) => norm(h) === norm(header))).filter((idx) => idx >= 0);
     if (!indexes.length) return;
     col[field] = ['leads', 'transitions'].includes(field) ? indexes : indexes[0];

@@ -575,7 +575,18 @@ r.put(`${P}/sheets/mapping`, loadProject, wrap(async (req, res) => {
     lead_defaults: (leadDefaults && typeof leadDefaults === 'object' && !Array.isArray(leadDefaults)) ? leadDefaults : {},
   };
   await db.q('UPDATE integrations SET settings=$2, enabled=true, status=\'never\' WHERE id=$1', [i.id, settingsObj]);
-  res.json({ ok: true, field_map: settingsObj.field_map, lead_defaults: settingsObj.lead_defaults });
+  let refresh;
+  try {
+    const result = await sync.syncIntegration(i.id, { skipLeadPush: true });
+    const transitionTotal = await db.one(
+      'SELECT COALESCE(sum(transitions),0)::float AS transitions FROM stats_daily WHERE integration_id=$1',
+      [i.id]
+    );
+    refresh = { ok: true, rows: result.rows, transitions: transitionTotal.transitions || 0 };
+  } catch (err) {
+    refresh = { ok: false, error: err.message };
+  }
+  res.json({ ok: true, field_map: settingsObj.field_map, lead_defaults: settingsObj.lead_defaults, refresh });
 }));
 
 r.post(`${P}/sheets/test-lead-push`, loadProject, wrap(async (req, res) => {
