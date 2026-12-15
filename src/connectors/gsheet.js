@@ -148,7 +148,7 @@ const norm = (h) => String(h || '').toLowerCase().replace(/ё/g, 'е').replace(/
 function mapHeader(head, role = 'spend') {
   const h = head.map(norm);
   const aliases = role === 'leads'
-    ? { ...ALIASES, clicks: [], transitions: ['link clicks', 'link click', 'целевые переходы', 'переходы по ссылке', 'клики по ссылке'] }
+    ? { ...ALIASES, clicks: [], transitions: ['link clicks', 'link click', 'messaging conversations started', 'messaging conversation started', 'целевые переходы', 'переходы по ссылке', 'клики по ссылке'] }
     : ALIASES;
   const col = {};
   const used = new Set();

@@ -181,7 +181,7 @@ r.get('/overview', wrap(async (req, res) => {
       id: p.id, name: p.name, client_name: p.client_name, currency: p.currency, status: p.status, services: p.services, kpi_type: p.kpi_type, manager_name: p.manager_name,
       platforms: [...new Set(integ.map((i) => i.platform))],
       syncErrors: integ.filter((i) => i.status === 'error').length,
-      pacing: { budget: pace.plan && pace.plan.budget, leadsPlan: pace.plan && pace.plan.leads, cplTarget: pace.plan && pace.plan.cpl_target, spend: pace.fact.spend, leads: pace.fact.leads, cpl: pace.fact.cpl, revenue: pace.fact.revenue, romi: pace.fact.romi, spendPct: pace.spendPct, pacePct: pace.pacePct, leadsPct: pace.leadsPct, expectedSpend: pace.expectedSpend },
+       pacing: { budget: pace.plan && pace.plan.budget, leadsPlan: pace.plan && pace.plan.leads, cplTarget: pace.plan && pace.plan.cpl_target, spend: pace.fact.spend, leads: pace.fact.leads, transitions: pace.fact.transitions || 0, cpl: pace.fact.cpl, revenue: pace.fact.revenue, romi: pace.fact.romi, spendPct: pace.spendPct, pacePct: pace.pacePct, leadsPct: pace.leadsPct, expectedSpend: pace.expectedSpend },
       tasks,
       seo: seoS && { top10: seoS.top10, total: seoS.total, avgPosition: seoS.avgPosition },
       geo: geoS && { visibility: geoS.visibility, shareOfVoice: geoS.shareOfVoice, checks: geoS.checks },
@@ -192,16 +192,18 @@ r.get('/overview', wrap(async (req, res) => {
   const ms = monthStart(d);
   const ids = projects.map((p) => p.id);
   const totals = ids.length ? await db.one(
-    `SELECT COALESCE(sum(spend),0)::float AS spend, COALESCE(sum(leads),0)::float AS leads, COALESCE(sum(revenue),0)::float AS revenue
-     FROM stats_adj WHERE project_id = ANY($1) AND date BETWEEN $2 AND $3 AND platform <> 'metrika'`, [ids, ms, d]) : { spend: 0, leads: 0, revenue: 0 };
+    `SELECT COALESCE(sum(spend),0)::float AS spend, COALESCE(sum(leads),0)::float AS leads,
+            COALESCE(sum(transitions),0)::float AS transitions, COALESCE(sum(revenue),0)::float AS revenue
+     FROM stats_adj WHERE project_id = ANY($1) AND date BETWEEN $2 AND $3 AND platform <> 'metrika'`, [ids, ms, d]) : { spend: 0, leads: 0, transitions: 0, revenue: 0 };
   const budget = rows.reduce((s, x) => s + (x.pacing.budget || 0), 0);
   const daily = ids.length ? await db.all(
-    `SELECT date, COALESCE(sum(spend),0)::float AS spend, COALESCE(sum(leads),0)::float AS leads FROM stats_adj
+    `SELECT date, COALESCE(sum(spend),0)::float AS spend, COALESCE(sum(leads),0)::float AS leads,
+            COALESCE(sum(transitions),0)::float AS transitions FROM stats_adj
      WHERE project_id = ANY($1) AND date BETWEEN $2 AND $3 AND platform <> 'metrika' GROUP BY date ORDER BY date`, [ids, addDays(d, -29), d]) : [];
   const levelOrder = { high: 0, mid: 1, low: 2 };
   res.json({
     date: d, month: ms,
-    totals: { ...totals, budget, cpl: totals.leads ? totals.spend / totals.leads : null, projects: rows.length },
+    totals: { ...totals, budget, cpl: (totals.leads + totals.transitions) ? totals.spend / (totals.leads + totals.transitions) : null, projects: rows.length },
     daily,
     projects: rows,
     alerts: allAlerts.sort((a, b) => levelOrder[a.level] - levelOrder[b.level]),

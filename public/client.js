@@ -66,9 +66,10 @@
     const periodCplTarget = pp.coverage && pp.coverage.cplComplete ? plan.cpl_target : null;
     const sales = d.project.kpi_type === 'sales';
     const traffic = d.project.kpi_type === 'traffic';
-    const goalLabel = sales ? 'Продажи' : traffic ? 'Переходы' : 'Заявки';
+    const leadMetricLabel = sales ? 'Конверсии' : 'Лиды';
+    const goalLabel = leadMetricLabel;
     const hasAds = d.project.services.includes('ads');
-    const hasAdActivity = t.spend > 0 || t.leads > 0 || t.clicks > 0 || t.impressions > 0;
+    const hasAdActivity = t.spend > 0 || t.leads > 0 || t.transitions > 0 || t.clicks > 0 || t.impressions > 0;
     const tasksOpen = d.tasks.filter((x) => x.status !== 'done');
     const tasksDone = d.tasks.filter((x) => x.status === 'done');
     const compare = (cur, prev, good) => {
@@ -79,6 +80,12 @@
       ? 'Расход распределён по дням на основе платежей клиента и данных рекламных площадок.'
       : 'Расход рассчитан по данным подключённых рекламных платформ и таблиц.';
     const currencyNote = F.cur() === 'USD' ? ' Сумма в долларах пересчитана ориентировочно по текущему курсу.' : '';
+    const goalCard = `<div class="card kpi"><div class="label">${goalLabel}</div><div class="value">${F.int(t.leads)}</div><div class="foot">${compare(t.leads, pv.leads)} · CR по лидам ${F.pct(t.cr, 1)}</div></div>`;
+    const transitionsCard = `<div class="card kpi"><div class="label">Целевые переходы</div><div class="value">${F.int(t.transitions)}</div><div class="foot">${compare(t.transitions, pv.transitions)}</div></div>`;
+    const targetCplCard = `<div class="card kpi"><div class="label">Цена целевого действия</div><div class="value">${F.money(t.cpl)}</div><div class="foot">${compare(t.cpl, pv.cpl, 'down')}${periodCplTarget ? ` · цель ${F.money(periodCplTarget)}` : ''}<span class="client-kpi-formula">Расход ÷ (лиды + переходы)</span></div></div>`;
+    const outcomeCard = sales
+      ? `<div class="card kpi"><div class="label">Выручка · ROMI</div><div class="value">${F.moneyShort(t.revenue)} <small>${F.pct(t.romi)}</small></div><div class="foot">ROMI — окупаемость рекламы · ${compare(t.revenue, pv.revenue)}</div></div>`
+      : `<div class="card kpi"><div class="label">Клики рекламы</div><div class="value">${F.int(t.clicks)}</div><div class="foot">${compare(t.clicks, pv.clicks)} · доля кликов от показов ${F.pct(t.ctr, 1)}</div></div>`;
     document.title = `${d.project.name} — отчёт по продвижению`;
     app.innerHTML = `
       <div class="client-top"><div class="in">
@@ -109,17 +116,14 @@
         ${hasAds ? `
         <div class="grid g-4">
           <div class="card kpi"><div class="label">Расход по рекламе</div><div class="value">${F.money(t.spend)}</div><div class="foot">${compare(t.spend, pv.spend, 'none')}</div></div>
-          ${traffic
-            ? `<div class="card kpi"><div class="label">Переходы по рекламе</div><div class="value">${F.int(t.clicks)}</div><div class="foot">${compare(t.clicks, pv.clicks)} · клики от показов ${F.pct(t.ctr, 1)}</div></div>
-               <div class="card kpi"><div class="label">Стоимость перехода</div><div class="value">${F.money(t.cpc)}</div><div class="foot">${compare(t.cpc, pv.cpc, 'down')}</div></div>
-               <div class="card kpi"><div class="label">Показы</div><div class="value">${F.int(t.impressions)}</div><div class="foot">${compare(t.impressions, pv.impressions)}</div></div>`
-            : `<div class="card kpi"><div class="label">${goalLabel}</div><div class="value">${F.int(t.leads)}</div><div class="foot">${compare(t.leads, pv.leads)}</div></div>
-               <div class="card kpi"><div class="label">Стоимость ${sales ? 'продажи' : 'заявки'}</div><div class="value">${F.money(t.cpl)}</div><div class="foot">${compare(t.cpl, pv.cpl, 'down')}${periodCplTarget ? ` · цель ${F.money(periodCplTarget)}` : ''}</div></div>
-               ${sales ? `<div class="card kpi"><div class="label">Выручка</div><div class="value">${F.moneyShort(t.revenue)} <small>${F.pct(t.romi)}</small></div><div class="foot">ROMI — окупаемость рекламы · ${compare(t.revenue, pv.revenue)}</div></div>`
-                 : `<div class="card kpi"><div class="label">Клики по рекламе</div><div class="value">${F.int(t.clicks)}</div><div class="foot">${compare(t.clicks, pv.clicks)} · из кликов в заявки: ${F.pct(t.cr, 1)}</div></div>`}`}
+          ${goalCard}
+          ${transitionsCard}
+          ${targetCplCard}
+          ${outcomeCard}
+          ${traffic ? `<div class="card kpi"><div class="label">Показы рекламы</div><div class="value">${F.int(t.impressions)}</div><div class="foot">${compare(t.impressions, pv.impressions)}</div></div>` : ''}
         </div>
         <div class="client-spend-note">${esc(spendMethod + currencyNote)}</div>
-        ${hasAdActivity ? `<div class="card mt"><div class="card-head"><h3>Динамика за выбранный период</h3><span class="hint">Нажмите на график, чтобы увидеть значение</span></div><div class="grid g-2"><div><div class="chart-title">Расход</div><div class="chart" id="c1"></div></div><div><div class="chart-title">${goalLabel}</div><div class="chart" id="c2"></div></div></div></div>
+        ${hasAdActivity ? `<div class="card mt"><div class="card-head"><h3>Динамика за выбранный период</h3><span class="hint">Нажмите на график, чтобы увидеть значение</span></div><div class="grid g-3"><div><div class="chart-title">Расход</div><div class="chart" id="c1"></div></div><div><div class="chart-title">${goalLabel}</div><div class="chart" id="c2"></div></div><div><div class="chart-title">Целевые переходы</div><div class="chart" id="c3"></div></div></div></div>
           <div class="card mt"><div class="card-head"><h3>Результаты по каналам</h3></div><div id="hb"></div></div>` :
           '<div class="card client-no-data mt"><h3>За выбранный период нет рекламных результатов</h3><p>Проверьте период или уточните у менеджера, когда обновятся данные.</p></div>'}
         <div class="card mt"><div class="card-head"><h3>План-факт за выбранный период</h3><span class="hint">${F.date(s.from)} — ${F.date(s.to)}</span></div>
@@ -180,8 +184,9 @@
     if (hasAds) {
       Charts.bars($('#c1'), s.daily.map((x) => ({ x: x.date, y: x.spend })), { height: 180 });
       Charts.bars($('#c2'), s.daily.map((x) => ({ x: x.date, y: x.leads })), { height: 180, color: 'var(--chart-2)', axisFmt: F.int, fmt: F.int });
+      Charts.bars($('#c3'), s.daily.map((x) => ({ x: x.date, y: x.transitions || 0 })), { height: 180, color: 'var(--chart-3)', axisFmt: F.int, fmt: F.int });
       const pl = Object.fromEntries(d.platforms.map((p) => [p.id, p.label]));
-      Charts.hbars($('#hb'), s.byPlatform.map((r) => ({ label: pl[r.platform] || r.label, value: r.spend, valueText: F.money(r.spend), sub: `${F.int(traffic ? r.clicks : r.leads)} ${traffic ? 'переходов' : sales ? 'продаж' : 'заявок'} · ${F.money(traffic ? r.cpc : r.cpl)}` })));
+      Charts.hbars($('#hb'), s.byPlatform.map((r) => ({ label: pl[r.platform] || r.label, value: r.spend, valueText: F.money(r.spend), sub: `клики ${F.int(r.clicks)} · ${sales ? 'конверсии' : 'лиды'} ${F.int(r.leads)} · целевые переходы ${F.int(r.transitions || 0)} · цена цели ${F.money(r.cpl)}` })));
     }
     if (d.geo) {
       if (d.geo.trend.length) Charts.line($('#gtr'), d.geo.trend.map((x) => ({ x: x.week, y: x.visibility })), { height: 170, yMax: 100, axisFmt: (v) => v + '%', area: true, fmt: (v) => F.pct(v) });

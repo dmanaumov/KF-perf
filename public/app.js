@@ -823,12 +823,13 @@
           ${canManage() ? '<button class="btn primary" id="np">＋ Проект</button>' : ''}
         </div>
       </div>
-      <div class="grid g-4">
+      <div class="grid g-5">
         <div class="card kpi"><div class="label">Расход${mixedCur ? ' <span title="Проекты ведутся в разных валютах — итог сложен без пересчёта" style="cursor:help">⚠</span>' : ''}</div><div class="value">${F.money(t.spend)}</div>
           <div class="foot">${t.budget ? `из ${F.money(t.budget)} · ${F.pct(spendPct)}` : 'план не задан'}</div>
           ${t.budget ? `<div class="bar-track"><div class="bar-fill ${pctClass(spendPct / (expected / t.budget), 85, 112)}" style="width:${Math.min(100, spendPct)}%"></div>${expected ? `<div class="bar-mark" style="left:${Math.min(100, expected / t.budget * 100)}%" title="Ожидаемый расход на сегодня"></div>` : ''}</div>` : ''}
         </div>
         <div class="card kpi"><div class="label">Лиды</div><div class="value">${F.int(t.leads)}</div><div class="foot">по всем рекламным каналам</div></div>
+        <div class="card kpi"><div class="label">Целевые переходы</div><div class="value">${F.int(t.transitions)}</div><div class="foot">по всем проектам</div></div>
         <div class="card kpi"><div class="label">Средний CPL</div><div class="value">${F.money(t.cpl)}</div><div class="foot">${t.revenue ? `выручка ${F.money(t.revenue)}` : 'стоимость лида'}</div></div>
         <div class="card kpi"><div class="label">Проекты</div><div class="value">${t.projects}</div><div class="foot">${d.alerts.length ? `<span class="chip ${d.alerts.some((a) => a.level === 'high') ? 'bad' : 'warn'}">${d.alerts.length} сигнал(ов)</span>` : '<span class="chip good">всё спокойно</span>'}</div></div>
       </div>
@@ -840,7 +841,7 @@
       <div class="card mt">
         <div class="card-head"><h3>Проекты</h3><span class="hint">пейсинг = прогноз расхода к концу месяца относительно плана</span></div>
         <div class="table-wrap"><table class="t"><thead><tr>
-          <th>Проект</th><th>Каналы</th><th>Расход / план</th><th class="r">Прогноз</th><th class="r">Лиды</th><th class="r">CPL / цель</th><th class="r">SEO ТОП-10</th><th class="r">GEO</th><th class="r">Задачи</th><th></th>
+          <th>Проект</th><th>Каналы</th><th>Расход / план</th><th class="r">Прогноз</th><th class="r">Лиды</th><th class="r">Целевые переходы</th><th class="r">CPL · все цели</th><th class="r">SEO ТОП-10</th><th class="r">GEO</th><th class="r">Задачи</th><th></th>
         </tr></thead><tbody>
         ${d.projects.map((p) => {
           const pc = p.pacing;
@@ -851,13 +852,14 @@
               ${pc.budget ? `<span class="mini-bar"><span class="${pctClass(pc.pacePct, 85, 112)}" style="width:${Math.min(100, pc.spendPct)}%"></span></span>` : ''}</td>
             <td class="r">${pc.pacePct ? `<span class="chip ${pctClass(pc.pacePct, 85, 112) || 'good'}">${F.pct(pc.pacePct)}</span>` : '—'}</td>
             <td class="r num"><b>${F.int(pc.leads)}</b>${pc.leadsPlan ? `<span class="faint"> / ${F.int(pc.leadsPlan)}</span>` : ''}</td>
+            <td class="r num"><b>${F.int(pc.transitions || 0)}</b></td>
             <td class="r num nowrap"><b class="${pc.cplTarget && pc.cpl > pc.cplTarget * 1.1 ? 'overdue' : ''}">${F.money(pc.cpl, F.sym(p.currency))}</b>${pc.cplTarget ? `<div class="faint" style="font-size:12px">цель ${F.money(pc.cplTarget, F.sym(p.currency))}</div>` : ''}</td>
             <td class="r num">${p.seo ? `${p.seo.top10}<span class="faint"> / ${p.seo.total}</span>` : '<span class="faint">—</span>'}</td>
             <td class="r num">${p.geo && p.geo.checks ? F.pct(p.geo.visibility) : '<span class="faint">—</span>'}</td>
             <td class="r num">${p.tasks.open}${p.tasks.overdue ? ` <span class="overdue" title="просрочено">· ⚠${p.tasks.overdue}</span>` : ''}</td>
             <td class="r">${p.alerts ? `<span class="chip ${p.alertsHigh ? 'bad' : 'warn'}">${p.alerts}</span>` : ''}</td>
           </tr>`;
-        }).join('') || '<tr><td colspan="10"><div class="empty"><span class="em">🌱</span>Проектов пока нет</div></td></tr>'}
+        }).join('') || '<tr><td colspan="11"><div class="empty"><span class="em">🌱</span>Проектов пока нет</div></td></tr>'}
         </tbody></table></div>
       </div>`;
     $('#share-ov', main).onclick = () => copyLink('', { m: overviewMonth }, 'обзор');
@@ -866,7 +868,7 @@
     $$('tr[data-href]', main).forEach((tr) => { tr.onclick = () => { location.hash = tr.dataset.href; }; });
     Charts.bars($('#ch-spend'), d.daily.map((x) => ({ x: x.date, y: x.spend, leads: x.leads })), {
       height: 220,
-      tip: (x) => `${F.date(x.x)}<br>Расход <b>${F.money(x.y)}</b><br>Лиды <b>${F.int(x.leads)}</b>`,
+      tip: (x) => `${F.date(x.x)}<br>Расход <b>${F.money(x.y)}</b><br>Лиды <b>${F.int(x.leads)}</b><br>Целевые переходы <b>${F.int(x.transitions || 0)}</b>`,
     });
   }
 
@@ -1098,14 +1100,17 @@
 
   function adTable(s, sales) {
     if (!s.byAd || !s.byAd.length) return '';
-    const sum = s.byAd.reduce((o, r) => { ['impressions', 'clicks', 'spend', 'leads', 'revenue'].forEach((k) => { o[k] += r[k]; }); return o; }, { impressions: 0, clicks: 0, spend: 0, leads: 0, revenue: 0 });
-    const d = (x) => ({ ...x, ctr: x.impressions ? x.clicks / x.impressions * 100 : null, cpl: x.leads ? x.spend / x.leads : null, cr: x.clicks ? x.leads / x.clicks * 100 : null });
+    const sum = s.byAd.reduce((o, r) => { ['impressions', 'clicks', 'spend', 'leads', 'transitions', 'revenue'].forEach((k) => { o[k] += r[k] || 0; }); return o; }, { impressions: 0, clicks: 0, spend: 0, leads: 0, transitions: 0, revenue: 0 });
+    const d = (x) => {
+      const targetActions = (x.leads || 0) + (x.transitions || 0);
+      return { ...x, ctr: x.impressions ? x.clicks / x.impressions * 100 : null, cpl: targetActions ? x.spend / targetActions : null, cr: x.clicks ? x.leads / x.clicks * 100 : null, targetActions };
+    };
     const line = (r, name, key, cls = '') => `<tr class="click ${cls} ${s.ad === key ? 'ad-active' : ''}" data-adrow="${esc(key)}"><td class="strong">${name}</td>
       <td class="r">${F.money(r.spend)}</td><td class="r">${F.int(r.impressions)}</td><td class="r">${F.int(r.clicks)}</td><td class="r">${F.pct(r.ctr, 2)}</td>
-      <td class="r strong">${F.int(r.leads)}</td><td class="r strong">${F.money(r.cpl)}</td><td class="r">${F.pct(r.cr, 1)}</td>
-      <td style="width:120px"><span class="mini-bar"><span style="width:${sum.leads ? r.leads / sum.leads * 100 : 0}%"></span></span></td></tr>`;
+      <td class="r strong">${F.int(r.leads)}</td><td class="r">${F.int(r.transitions)}</td><td class="r strong">${F.money(r.cpl)}</td><td class="r">${F.pct(r.cr, 1)}</td>
+      <td style="width:120px"><span class="mini-bar"><span style="width:${sum.targetActions ? r.targetActions / sum.targetActions * 100 : 0}%"></span></span></td></tr>`;
     return `<div class="card mt"><div class="card-head"><h3>Раскладка по кампаниям / объявлениям / креативам</h3><span class="hint">за период · клик по строке — показать только его</span></div>
-      <div class="table-wrap"><table class="t"><thead><tr><th>Кампания / объявление / креатив</th><th class="r">Расход</th><th class="r">Показы</th><th class="r">Клики</th><th class="r">CTR</th><th class="r">${sales ? 'Конв.' : 'Лиды'}</th><th class="r">CPL</th><th class="r">CR</th><th>Доля лидов</th></tr></thead><tbody>
+      <div class="table-wrap"><table class="t"><thead><tr><th>Кампания / объявление / креатив</th><th class="r">Расход</th><th class="r">Показы</th><th class="r">Клики рекламы</th><th class="r">CTR</th><th class="r">${sales ? 'Конв.' : 'Лиды'}</th><th class="r">Целевые переходы</th><th class="r">CPL · все цели</th><th class="r">CR лидов</th><th>Доля целей</th></tr></thead><tbody>
       ${line(d(sum), 'Все (суммарно)', '', 'ad-total')}
       ${s.byAd.map((r) => line(d(r), r.ad_name ? esc(r.ad_name) : '<span class="faint">без компании</span>', r.ad_name || '')).join('')}
       </tbody></table></div></div>`;
@@ -1126,20 +1131,22 @@
       <div class="card" style="padding:10px 14px;margin-bottom:14px;background:var(--surface-2);border-style:dashed"><div class="faint" style="font-size:12.5px;line-height:1.45">
         Оценка в рублях носит ориентировочный характер: мы не используем исторический валютный ряд, а пересчитываем по текущему курсу из настроек таблицы расходов и грубо учитываем налоги.
       </div></div>
-      <div class="grid g-4">
+      <div class="grid g-5">
         <div class="card kpi"><div class="label">Расход${s.spendSource === 'payments' ? ' <span class="chip good svc" title="Посчитан от платежей заказчика (вкладка «План и платежи»), разложен по дням пропорционально тратам площадок">по платежам</span>' : ''}</div><div class="value">${F.money(t.spend)}</div><div class="foot">${F.delta(t.spend, pv.spend, 'none')} <span>${s.spendSource === 'payments' ? `площадки ${F.money(t.spend_platform)}` : `было ${F.money(pv.spend)}`}</span></div></div>
-        <div class="card kpi"><div class="label">${sales ? 'Конверсии' : 'Лиды'}</div><div class="value">${F.int(t.leads)}</div><div class="foot">${F.delta(t.leads, pv.leads)} <span>CR ${F.pct(t.cr, 1)}</span></div></div>
-        <div class="card kpi"><div class="label">CPL</div><div class="value">${F.money(t.cpl)}</div><div class="foot">${F.delta(t.cpl, pv.cpl, 'down')} ${plan.cpl_target ? `<span>цель ${F.money(plan.cpl_target)}</span>` : ''}</div></div>
+        <div class="card kpi"><div class="label">${sales ? 'Продажи' : 'Лиды'}</div><div class="value">${F.int(t.leads)}</div><div class="foot">${F.delta(t.leads, pv.leads)} <span>CR по лидам ${F.pct(t.cr, 1)}</span></div></div>
+        <div class="card kpi"><div class="label">Целевые переходы</div><div class="value">${F.int(t.transitions)}</div><div class="foot">${F.delta(t.transitions, pv.transitions)} <span>действия по целевой ссылке</span></div></div>
+        <div class="card kpi"><div class="label">CPL · цена целевого действия</div><div class="value">${F.money(t.cpl)}</div><div class="foot">${F.delta(t.cpl, pv.cpl, 'down')} <span>расход ÷ (лиды + переходы)</span> ${plan.cpl_target ? `<span>цель ${F.money(plan.cpl_target)}</span>` : ''}</div></div>
         ${sales ? `<div class="card kpi"><div class="label">Выручка · ROMI</div><div class="value">${F.moneyShort(t.revenue)} <small>${F.pct(t.romi)}</small></div><div class="foot">${F.delta(t.revenue, pv.revenue)} <span>ROMI было ${F.pct(pv.romi)}</span></div></div>`
           : `<div class="card kpi"><div class="label">Клики · CTR</div><div class="value">${F.int(t.clicks)} <small>${F.pct(t.ctr, 2)}</small></div><div class="foot">${F.delta(t.clicks, pv.clicks)} <span>CPC ${F.money(t.cpc)}</span></div></div>`}
       </div>
       <div class="grid g-21 mt">
         <div class="card">
           <div class="card-head"><h3>Динамика</h3><span class="hint">наведите на график для значений по дням</span></div>
-          <div class="grid g-3">
+          <div class="grid g-4">
             <div><div class="chart-title">Расход</div><div class="chart" id="c1"></div></div>
             <div><div class="chart-title">${sales ? 'Конверсии' : 'Лиды'}</div><div class="chart" id="c2"></div></div>
-            <div><div class="chart-title">CPL</div><div class="chart" id="c3"></div></div>
+            <div><div class="chart-title">Целевые переходы</div><div class="chart" id="c4"></div></div>
+            <div><div class="chart-title">CPL · цена целевого действия</div><div class="chart" id="c3"></div></div>
           </div>
         </div>
         <div class="card">
@@ -1151,8 +1158,8 @@
       ${adTable(s, sales)}
       <div class="grid g-2 mt">
         <div class="card"><div class="card-head"><h3>Каналы</h3><span class="hint">расход и ${sales ? 'конверсии' : 'лиды'} за период</span></div><div id="hb"></div>
-          ${s.byPlatform.length ? `<div class="table-wrap mt"><table class="t"><thead><tr><th>Канал</th><th class="r">Клики</th><th class="r">CTR</th><th class="r">CPC</th><th class="r">${sales ? 'Конв.' : 'Лиды'}</th><th class="r">CPL</th>${sales ? '<th class="r">ROMI</th>' : ''}</tr></thead><tbody>
-          ${s.byPlatform.map((r) => `<tr><td>${pchip(r.platform)}</td><td class="r">${F.int(r.clicks)}</td><td class="r">${F.pct(r.ctr, 2)}</td><td class="r">${F.money(r.cpc)}</td><td class="r strong">${F.int(r.leads)}</td><td class="r strong">${F.money(r.cpl)}</td>${sales ? `<td class="r">${F.pct(r.romi)}</td>` : ''}</tr>`).join('')}
+          ${s.byPlatform.length ? `<div class="table-wrap mt"><table class="t"><thead><tr><th>Канал</th><th class="r">Клики рекламы</th><th class="r">CTR</th><th class="r">CPC</th><th class="r">${sales ? 'Конв.' : 'Лиды'}</th><th class="r">Целевые переходы</th><th class="r">CPL · все цели</th>${sales ? '<th class="r">ROMI</th>' : ''}</tr></thead><tbody>
+          ${s.byPlatform.map((r) => `<tr><td>${pchip(r.platform)}</td><td class="r">${F.int(r.clicks)}</td><td class="r">${F.pct(r.ctr, 2)}</td><td class="r">${F.money(r.cpc)}</td><td class="r strong">${F.int(r.leads)}</td><td class="r strong">${F.int(r.transitions)}</td><td class="r strong">${F.money(r.cpl)}</td>${sales ? `<td class="r">${F.pct(r.romi)}</td>` : ''}</tr>`).join('')}
           </tbody></table></div>` : ''}
         </div>
         <div class="stack">
@@ -1166,8 +1173,9 @@
     const daysInMonth = +monthEnd(pc.month).slice(8);
     Charts.bars($('#c1'), s.daily.map((d) => ({ x: d.date, y: d.spend })), { height: 170, ref: plan.budget ? plan.budget / daysInMonth : null, refLabel: plan.budget ? 'план/день' : '' });
     Charts.bars($('#c2'), s.daily.map((d) => ({ x: d.date, y: d.leads })), { height: 170, color: 'var(--chart-2)', axisFmt: F.int, fmt: F.int });
-    Charts.line($('#c3'), s.daily.map((d) => ({ x: d.date, y: d.leads ? d.spend / d.leads : null })), { height: 170, axisFmt: F.moneyShort, fmt: F.money, ref: plan.cpl_target, refLabel: plan.cpl_target ? 'цель' : '', color: 'var(--chart-3)' });
-    Charts.hbars($('#hb'), s.byPlatform.map((r) => ({ label: plat(r.platform).short, dot: plat(r.platform).color, value: r.spend, valueText: F.money(r.spend), sub: `${F.int(r.leads)} ${sales ? 'конв.' : 'лид.'} · ${F.money(r.cpl)}` })), { empty: 'Нет данных за период — подключите рекламные кабинеты или Google-таблицы с лидами и расходами на вкладке «Каналы и данные»' });
+      Charts.bars($('#c4'), s.daily.map((d) => ({ x: d.date, y: d.transitions })), { height: 170, color: 'var(--chart-3)', axisFmt: F.int, fmt: F.int });
+      Charts.line($('#c3'), s.daily.map((d) => { const actions = (d.leads || 0) + (d.transitions || 0); return { x: d.date, y: actions ? d.spend / actions : null }; }), { height: 170, axisFmt: F.moneyShort, fmt: F.money, ref: plan.cpl_target, refLabel: plan.cpl_target ? 'цель' : '', color: 'var(--chart-3)' });
+    Charts.hbars($('#hb'), s.byPlatform.map((r) => ({ label: plat(r.platform).short, dot: plat(r.platform).color, value: r.spend, valueText: F.money(r.spend), sub: `${F.int(r.leads)} ${sales ? 'конв.' : 'лид.'} + ${F.int(r.transitions)} переходов · ${F.money(r.cpl)} за целевое действие` })), { empty: 'Нет данных за период — подключите рекламные кабинеты или Google-таблицы с лидами и расходами на вкладке «Каналы и данные»' });
     if (s.traffic.length) Charts.hbars($('#tr'), s.traffic.map((r) => ({ label: r.name, value: r.visits, valueText: F.int(r.visits), sub: r.leads ? `${F.int(r.leads)} целей` : '' })));
   }
 
@@ -1209,11 +1217,11 @@
     };
     const draw = () => {
       const rows = s.byCampaign.filter((c) => !filter || c.platform === filter).sort((a, b) => (b[sort] ?? -1) - (a[sort] ?? -1));
-      const tot = rows.reduce((o, r) => { ['impressions', 'clicks', 'spend', 'leads', 'revenue'].forEach((k) => { o[k] += r[k]; }); return o; }, { impressions: 0, clicks: 0, spend: 0, leads: 0, revenue: 0 });
+      const tot = rows.reduce((o, r) => { ['impressions', 'clicks', 'spend', 'leads', 'transitions', 'revenue'].forEach((k) => { o[k] += r[k] || 0; }); return o; }, { impressions: 0, clicks: 0, spend: 0, leads: 0, transitions: 0, revenue: 0 });
       $('#ctab').innerHTML = `<table class="t"><thead><tr><th style="width:30px"></th><th>Канал</th><th>Кампания / объявление / креатив</th>${hasAd ? '<th>Компания</th>' : ''}
-        ${[['impressions', 'Показы'], ['clicks', 'Клики'], ['ctr', 'CTR'], ['spend', 'Расход'], ['leads', 'Лиды'], ['cpl', 'CPL'], ['cr', 'CR']].map(([k, l]) => `<th class="r" style="cursor:pointer" data-s="${k}">${l}${sort === k ? ' ↓' : ''}</th>`).join('')}</tr></thead><tbody>
-        ${rows.map((c) => `<tr class="${sel.has(keyOf(c)) ? 'cmp-on' : ''}"><td><input type="checkbox" class="cmp-ck" data-k="${esc(keyOf(c))}" ${sel.has(keyOf(c)) ? 'checked' : ''} ${!sel.has(keyOf(c)) && sel.size >= MAXC ? 'disabled' : ''}></td><td>${pchip(c.platform)}</td><td class="strong">${esc(c.campaign_name || c.campaign_id || '—')}</td>${hasAd ? `<td>${esc(c.ad_name || '')}</td>` : ''}<td class="r">${F.int(c.impressions)}</td><td class="r">${F.int(c.clicks)}</td><td class="r">${F.pct(c.ctr, 2)}</td><td class="r strong">${F.money(c.spend)}</td><td class="r strong">${F.int(c.leads)}</td><td class="r">${F.money(c.cpl)}</td><td class="r">${F.pct(c.cr, 1)}</td></tr>`).join('') || '<tr><td colspan="${hasAd ? 11 : 10}"><div class="empty">Нет данных за период</div></td></tr>'}
-        </tbody>${rows.length ? `<tfoot><tr><td colspan="${hasAd ? 4 : 3}">Итого</td><td class="r">${F.int(tot.impressions)}</td><td class="r">${F.int(tot.clicks)}</td><td class="r">${F.pct(tot.clicks / tot.impressions * 100, 2)}</td><td class="r">${F.money(tot.spend)}</td><td class="r">${F.int(tot.leads)}</td><td class="r">${F.money(tot.leads ? tot.spend / tot.leads : null)}</td><td class="r">${F.pct(tot.leads / tot.clicks * 100, 1)}</td></tr></tfoot>` : ''}</table>`;
+  ${[['impressions', 'Показы'], ['clicks', 'Клики рекламы'], ['ctr', 'CTR'], ['spend', 'Расход'], ['leads', 'Лиды'], ['transitions', 'Целевые переходы'], ['cpl', 'CPL · все цели'], ['cr', 'CR лидов']].map(([k, l]) => `<th class="r" style="cursor:pointer" data-s="${k}">${l}${sort === k ? ' ↓' : ''}</th>`).join('')}</tr></thead><tbody>
+          ${rows.map((c) => `<tr class="${sel.has(keyOf(c)) ? 'cmp-on' : ''}"><td><input type="checkbox" class="cmp-ck" data-k="${esc(keyOf(c))}" ${sel.has(keyOf(c)) ? 'checked' : ''} ${!sel.has(keyOf(c)) && sel.size >= MAXC ? 'disabled' : ''}></td><td>${pchip(c.platform)}</td><td class="strong">${esc(c.campaign_name || c.campaign_id || '—')}</td>${hasAd ? `<td>${esc(c.ad_name || '')}</td>` : ''}<td class="r">${F.int(c.impressions)}</td><td class="r">${F.int(c.clicks)}</td><td class="r">${F.pct(c.ctr, 2)}</td><td class="r strong">${F.money(c.spend)}</td><td class="r strong">${F.int(c.leads)}</td><td class="r">${F.int(c.transitions)}</td><td class="r">${F.money(c.cpl)}</td><td class="r">${F.pct(c.cr, 1)}</td></tr>`).join('') || `<tr><td colspan="${hasAd ? 12 : 11}"><div class="empty">Нет данных за период</div></td></tr>`}
+        </tbody>${rows.length ? `<tfoot><tr><td colspan="${hasAd ? 4 : 3}">Итого</td><td class="r">${F.int(tot.impressions)}</td><td class="r">${F.int(tot.clicks)}</td><td class="r">${F.pct(tot.impressions ? tot.clicks / tot.impressions * 100 : null, 2)}</td><td class="r">${F.money(tot.spend)}</td><td class="r">${F.int(tot.leads)}</td><td class="r">${F.int(tot.transitions)}</td><td class="r">${F.money((tot.leads + tot.transitions) ? tot.spend / (tot.leads + tot.transitions) : null)}</td><td class="r">${F.pct(tot.leads / tot.clicks * 100, 1)}</td></tr></tfoot>` : ''}</table>`;
       $$('#ctab th[data-s]').forEach((th) => { th.onclick = () => { sort = th.dataset.s; draw(); }; });
       $$('#ctab .cmp-ck').forEach((ck) => { ck.onchange = () => { if (ck.checked) sel.add(ck.dataset.k); else sel.delete(ck.dataset.k); draw(); }; });
       bar();
@@ -1236,7 +1244,7 @@
           sel.clear();
           items.forEach(([pl, cid]) => sel.add(`${pl}::${cid}`));
           draw();
-          compareModal(p, items, { axis: hq.get('ax') === 'day' ? 'day' : 'date', metric: ['leads', 'spend', 'cpl'].includes(hq.get('m')) ? hq.get('m') : 'leads' });
+        compareModal(p, items, { axis: hq.get('ax') === 'day' ? 'day' : 'date', metric: ['leads', 'transitions', 'spend', 'cpl'].includes(hq.get('m')) ? hq.get('m') : 'leads' });
         }
       } catch (e) { /* битая ссылка — просто показываем кампании */ }
     }
@@ -1256,6 +1264,7 @@
     const T = (x) => x.totals;
     const best = {
       leads: Math.max(...list.map((x) => T(x).leads)),
+      transitions: Math.max(...list.map((x) => T(x).transitions || 0)),
       cpl: Math.min(...list.map((x) => T(x).cpl).filter((v) => v !== null && isFinite(v))),
       cr: Math.max(...list.map((x) => T(x).cr || 0)),
     };
@@ -1264,21 +1273,23 @@
     modal('Сравнение гипотез', `
       <div class="row between" style="margin:-6px 0 14px"><span class="row faint" style="gap:8px">${F.date(d.from)} — ${F.date(d.to)} · гипотез: ${list.length} ${shareBtn('share-cmp', 'это сравнение')}</span>
         <a class="btn primary sm" id="cmppdf" href="/api/projects/${p.id}/compare.pdf?${qs}" download>⬇ Сохранить в PDF</a></div>
-      <div class="table-wrap"><table class="t"><thead><tr><th>Гипотеза</th><th class="r">Расход</th><th class="r">Лиды</th><th class="r">CPL</th><th class="r">Клики</th><th class="r">CR</th></tr></thead><tbody>
+      <div class="table-wrap"><table class="t"><thead><tr><th>Гипотеза</th><th class="r">Расход</th><th class="r">Лиды</th><th class="r">Целевые переходы</th><th class="r">CPL · все цели</th><th class="r">Клики рекламы</th><th class="r">CR лидов</th></tr></thead><tbody>
         ${list.map((x) => `<tr><td class="strong">${sw(x.color)}${esc(x.label)} <span class="faint" style="font-weight:500;font-size:12px">${esc(plat(x.platform).short)}</span></td>
           <td class="r">${F.money(T(x).spend)}</td>${td(T(x).leads === best.leads && T(x).leads > 0)}${F.int(T(x).leads)}</td>
+          ${td((T(x).transitions || 0) === best.transitions && best.transitions > 0)}${F.int(T(x).transitions || 0)}</td>
           ${td(T(x).cpl === best.cpl)}${F.money(T(x).cpl)}</td><td class="r">${F.int(T(x).clicks)}</td>${td(T(x).cr === best.cr && T(x).cr > 0)}${F.pct(T(x).cr, 1)}</td></tr>`).join('')}
       </tbody></table></div>
       <p class="faint" style="font-size:12px;margin:6px 0 0">Зелёным — лучшее значение среди выбранных.</p>
-      <div class="grid g-3 mt">
+      <div class="grid g-4 mt">
         <div><div class="chart-title">Сумма расхода</div><div id="cb-spend"></div></div>
         <div><div class="chart-title">Количество лидов</div><div id="cb-leads"></div></div>
-        <div><div class="chart-title">CPL (меньше — лучше)</div><div id="cb-cpl"></div></div>
+        <div><div class="chart-title">Целевые переходы</div><div id="cb-transitions"></div></div>
+        <div><div class="chart-title">CPL · все цели</div><div id="cb-cpl"></div></div>
       </div>
       <div class="row between mt"><div class="chart-title" style="margin:0">Динамика по дням</div>
         <div class="row" style="gap:8px">
           <div class="seg" id="cmpx"><button data-x="date" class="active">По датам</button><button data-x="day" title="День 1 — первый день с показами, расходом или лидами у каждой гипотезы">По дню кампании</button></div>
-          <div class="seg" id="cmpm"><button data-m="leads" class="active">Лиды</button><button data-m="spend">Расход</button><button data-m="cpl">CPL</button></div>
+           <div class="seg" id="cmpm"><button data-m="leads" class="active">Лиды</button><button data-m="transitions">Целевые переходы</button><button data-m="spend">Расход</button><button data-m="cpl">CPL · все цели</button></div>
         </div></div>
       <div class="faint hidden" id="cmpxhint" style="font-size:12px;margin-top:6px">День 1 — первый день активности каждой гипотезы (показы, расход или лиды за всю историю). Так гипотезы, запущенные в разные даты, сравниваются с одной точки старта.</div>
       <div class="chart" id="cmpchart" style="margin-top:8px"></div>
@@ -1289,13 +1300,14 @@
         const hb = (id, key, fmt) => Charts.hbars($(id, el), list.map((x) => ({ label: x.label, value: T(x)[key] || 0, valueText: fmt(T(x)[key]), color: x.color })));
         hb('#cb-spend', 'spend', F.money);
         hb('#cb-leads', 'leads', F.int);
+        hb('#cb-transitions', 'transitions', F.int);
         hb('#cb-cpl', 'cpl', F.money);
         let metric = init.metric || 'leads';
         let axis = init.axis || 'date';
         $$('#cmpm button', el).forEach((x) => x.classList.toggle('active', x.dataset.m === metric));
         $$('#cmpx button', el).forEach((x) => x.classList.toggle('active', x.dataset.x === axis));
         $('#share-cmp', el).onclick = () => copyLink(`p/${p.id}/campaigns`, { ...periodQuery(), ad: adFilter[p.id], cur, cmp: JSON.stringify(items), ax: axis === 'day' ? 'day' : '', m: metric !== 'leads' ? metric : '' }, 'сравнение');
-        const val = (dd, m) => (m === 'cpl' ? (dd.leads ? dd.spend / dd.leads : null) : dd[m]);
+        const val = (dd, m) => (m === 'cpl' ? ((dd.leads || 0) + (dd.transitions || 0) ? dd.spend / ((dd.leads || 0) + (dd.transitions || 0)) : null) : dd[m]);
         const drawLine = () => {
           const byDay = axis === 'day';
           Charts.multiLine($('#cmpchart', el), list.map((x) => ({
@@ -1306,8 +1318,8 @@
               : x.daily.map((dd) => ({ x: dd.date, y: val(dd, metric) })),
           })), {
             height: 240,
-            axisFmt: metric === 'leads' ? F.int : F.moneyShort,
-            fmt: metric === 'leads' ? F.int : F.money,
+            axisFmt: ['leads', 'transitions'].includes(metric) ? F.int : F.moneyShort,
+            fmt: ['leads', 'transitions'].includes(metric) ? F.int : F.money,
             xFmt: byDay ? (d) => `д.${d.x}` : undefined,
             titleFmt: byDay ? (d) => `День ${d.x}` : undefined,
           });
@@ -1695,6 +1707,10 @@
       ['nextAction', 'Следующее действие'],
       ['nextActionAt', 'Дата следующего действия'],
     ];
+    const STAT_FIELDS = [
+      ['leads', 'Лиды'],
+      ['transitions', 'Целевые переходы'],
+    ];
     const st = (x) => {
       if (!x) return '<span class="faint">не подключена</span>';
       if (x.status === 'error') return `<span class="chip bad">ошибка</span> <span class="err" style="color:var(--bad);font-size:12.5px">${esc(x.last_error || '')}</span>`;
@@ -1709,6 +1725,30 @@
         const preview = await get(`/projects/${p.id}/sheets/preview?role=leads`);
         const headers = (preview.headers || []).filter(Boolean);
         const optHeader = (v) => `<option value="${esc(v)}">${esc(v)}</option>`;
+        const sourceValues = (v) => Array.isArray(v) ? v.filter(Boolean) : v ? [v] : [];
+        const autoStatHeader = (field) => headers.find((h) => {
+          const n = String(h || '').toLowerCase().replace(/ё/g, 'е').replace(/[_-]+/g, ' ').replace(/\s+/g, ' ').trim();
+          return field === 'transitions'
+             ? /^(link clicks?|messaging conversations? started|целевые переходы|переходы по ссылке|клики по ссылке)(\s|$)/.test(n)
+            : /^(лид(ы|ов)?|заявк(и|ок)?|leads?|results?|результаты|количество лидов|кол во лидов|обращения|конверсии)(\s|$)/.test(n);
+        });
+        const statSelect = (field, value, options) => `<div class="stat-map-row">
+          <select class="inp" data-stat-map="${field}" aria-label="Колонка для ${field === 'leads' ? 'лидов' : 'целевых переходов'}">
+            <option value="">— не выбрана —</option>
+            ${options.map((h) => `<option value="${esc(h)}" ${h === value ? 'selected' : ''}>${esc(h)}</option>`).join('')}
+          </select>
+          <button type="button" class="btn ghost sm" data-remove-stat-map="${field}" aria-label="Убрать колонку">−</button>
+        </div>`;
+        const statRows = STAT_FIELDS.map(([field, label]) => {
+          const saved = sourceValues(prev[field]);
+          const values = saved.length ? saved : [autoStatHeader(field) || ''];
+          const options = [...new Set([...headers, ...saved])];
+          return `<div class="stat-map-field"><div class="stat-map-head"><b>${label}</b>
+              <button type="button" class="btn ghost sm" data-add-stat-map="${field}">＋ Добавить колонку</button></div>
+            <div class="stat-map-list" data-stat-list="${field}">${values.map((v) => statSelect(field, v, options)).join('')}</div>
+             <div class="faint stat-map-help">${field === 'leads' ? 'Выбранные колонки суммируются как количество лидов.' : 'Переходы читаются из Link Clicks или Messaging Conversations Started; если столбца нет — считаем 0.'}</div>
+          </div>`;
+        }).join('');
         const rows = LEAD_FIELDS.map(([field, label]) => `<tr>
           <td class="strong">${esc(label)}</td>
           <td>
@@ -1725,6 +1765,7 @@
         </tr>`).join('');
         modal('Конструктор полей таблицы лидов', `
           <p class="muted" style="margin-top:0">В каждой строке можно выбрать колонку из таблицы или ввести фиксированное значение. Всё, что не сопоставлено, уйдёт в <code>meta</code>.</p>
+          <section class="stats-map-panel"><div class="stats-map-title"><b>Метрики для отчёта</b><span>Отдельно от CRM-полей</span></div><div class="stats-map-grid">${statRows}</div></section>
           <div class="table-wrap"><table class="t"><thead><tr><th>Сущность</th><th>Колонка / значение</th></tr></thead><tbody>${rows}</tbody></table></div>
           <div class="modal-foot"><button class="btn primary" id="fm-save">Сохранить сопоставление</button></div>`, {
           wide: true,
@@ -1741,6 +1782,11 @@
                   if (v === '__now__') defaults[field] = '__now__';
                   else map[field] = v;
                 }
+              });
+              STAT_FIELDS.forEach(([field]) => {
+                const values = $$(`select[data-stat-map="${field}"]`, el).map((s) => String(s.value || '').trim()).filter(Boolean);
+                const unique = [...new Set(values)];
+                if (unique.length) map[field] = unique;
               });
               $('#fm-save', el).disabled = true;
               $('#fm-save', el).textContent = 'Сохраняю…';
@@ -1773,6 +1819,26 @@
               const field = i.dataset.value;
               if (prevDefaults[field] && prevDefaults[field] !== '__now__') i.value = prevDefaults[field];
             });
+            const bindStatMapButtons = () => {
+              $$('[data-remove-stat-map]', el).forEach((button) => {
+                button.onclick = () => {
+                  const list = $(`[data-stat-list="${button.dataset.removeStatMap}"]`, el);
+                  const item = button.closest('.stat-map-row');
+                  if ($$('.stat-map-row', list).length === 1) $('select', item).value = '';
+                  else item.remove();
+                };
+              });
+            };
+            $$('[data-add-stat-map]', el).forEach((button) => {
+              button.onclick = () => {
+                const field = button.dataset.addStatMap;
+                const list = $(`[data-stat-list="${field}"]`, el);
+                const options = [...new Set([...headers, ...sourceValues(prev[field])])];
+                list.insertAdjacentHTML('beforeend', statSelect(field, '', options));
+                bindStatMapButtons();
+              };
+            });
+            bindStatMapButtons();
           },
         });
       } catch (e) { fail(e); }

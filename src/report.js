@@ -95,12 +95,13 @@ async function build(project, { from, to, ad = '', currency }) {
   const tiles = [
     ['Затраты на лидогенерацию', fmtMoney(t.spend, cur), delta(t.spend, pv.spend, null)],
     ['Заявки (лиды)', fmtInt(t.leads), delta(t.leads, pv.leads, true)],
-    ['Стоимость заявки', fmtMoney(t.cpl, cur), delta(t.cpl, pv.cpl, false)],
-    ['Конверсия переход → заявка', fmtPct(t.cr), delta(t.cr, pv.cr, true)],
+    ['Целевые переходы', fmtInt(t.transitions || 0), delta(t.transitions || 0, pv.transitions || 0, true)],
+    ['Стоимость целевого действия', fmtMoney(t.cpl, cur), delta(t.cpl, pv.cpl, false)],
+    ['CR лидов · клик → заявка', fmtPct(t.cr), delta(t.cr, pv.cr, true)],
     ['Показы формы', fmtInt(t.impressions), delta(t.impressions, pv.impressions, true)],
-    ['Переходы в форму', fmtInt(t.clicks), delta(t.clicks, pv.clicks, true)],
-    ['Конверсия показ → переход', fmtPct(t.ctr, 2), delta(t.ctr, pv.ctr, true)],
-    ['Стоимость перехода', fmtMoney(t.cpc, cur), delta(t.cpc, pv.cpc, false)],
+    ['Клики рекламы', fmtInt(t.clicks), delta(t.clicks, pv.clicks, true)],
+    ['CTR · клики / показы', fmtPct(t.ctr, 2), delta(t.ctr, pv.ctr, true)],
+    ['Стоимость клика рекламы', fmtMoney(t.cpc, cur), delta(t.cpc, pv.cpc, false)],
   ];
   const tw = (CW - 3 * 10) / 4;
   const th = 72;
@@ -109,7 +110,7 @@ async function build(project, { from, to, ad = '', currency }) {
     const x = L + (i % 4) * (tw + 10);
     const y = y0 + Math.floor(i / 4) * (th + 10);
     doc.roundedRect(x, y, tw, th, 10).fillAndStroke(i < 4 ? '#ffffff' : C.soft, C.line);
-    if (i < 4) doc.rect(x + 10, y, tw - 20, 2.5).fill(i === 2 ? C.coral : C.green);
+    if (i < 4) doc.rect(x + 10, y, tw - 20, 2.5).fill(i === 3 ? C.coral : C.green);
     doc.font('M').fontSize(7.5).fillColor(C.ink2).text(label.toUpperCase(), x + 10, y + 10, { width: tw - 20, characterSpacing: 0.3 });
     doc.font('B').fontSize(i < 4 ? 17 : 14).fillColor(C.ink).text(value, x + 10, y + 32, { width: tw - 20, lineBreak: false });
     if (d && d.color !== undefined) {
@@ -117,7 +118,8 @@ async function build(project, { from, to, ad = '', currency }) {
       doc.font('R').fontSize(7).fillColor(col).text(d.text, x + 10, y + th - 16, { width: tw - 20, lineBreak: false });
     }
   });
-  doc.y = y0 + 2 * th + 10 + 18;
+  const tileRows = Math.ceil(tiles.length / 4);
+  doc.y = y0 + tileRows * th + Math.max(0, tileRows - 1) * 10 + 18;
 
   // ---------- динамика по дням ----------
   const chart = (x, y, w, h, data, color, title, fmt) => {
@@ -146,8 +148,11 @@ async function build(project, { from, to, ad = '', currency }) {
   doc.font('B').fontSize(12).fillColor(C.ink).text('Динамика по дням', L, doc.y);
   const cy = doc.y + 8;
   const shortMoney = (v) => (v >= 1000 ? `${Math.round(v / 100) / 10}к` : `${Math.round(v)}`);
-  chart(L, cy, CW / 2 - 12, 120, s.daily.map((d) => ({ d: d.date, v: d.spend })), C.bar, `Затраты, ${SYM[cur] || '₽'}`, shortMoney);
-  chart(L + CW / 2 + 12, cy, CW / 2 - 12, 120, s.daily.map((d) => ({ d: d.date, v: d.leads })), C.bar2, 'Заявки', (v) => `${Math.round(v * 10) / 10}`);
+  const chartGap = 8;
+  const chartW = (CW - 2 * chartGap) / 3;
+  chart(L, cy, chartW, 120, s.daily.map((d) => ({ d: d.date, v: d.spend })), C.bar, `Затраты, ${SYM[cur] || '₽'}`, shortMoney);
+  chart(L + chartW + chartGap, cy, chartW, 120, s.daily.map((d) => ({ d: d.date, v: d.leads })), C.bar2, 'Лиды', fmtInt);
+  chart(L + 2 * (chartW + chartGap), cy, chartW, 120, s.daily.map((d) => ({ d: d.date, v: d.transitions || 0 })), '#c98a00', 'Целевые переходы', fmtInt);
   doc.y = cy + 132;
 
   // ---------- таблицы ----------
@@ -191,26 +196,26 @@ async function build(project, { from, to, ad = '', currency }) {
   };
 
   const effCols = [
-    { t: 'Компания', w: 0.27 }, { t: 'Затраты', w: 0.12, r: true }, { t: 'Показы', w: 0.11, r: true }, { t: 'Переходы', w: 0.1, r: true },
-    { t: 'Заявки', w: 0.09, r: true, b: true }, { t: 'Стоим. заявки', w: 0.12, r: true, b: true }, { t: 'Конверсия в заявку', w: 0.11, r: true }, { t: 'Доля заявок', w: 0.08, r: true },
+    { t: 'Компания', w: 0.25 }, { t: 'Затраты', w: 0.11, r: true }, { t: 'Показы', w: 0.1, r: true }, { t: 'Клики рекламы', w: 0.09, r: true },
+    { t: 'Лиды', w: 0.08, r: true, b: true }, { t: 'Целевые переходы', w: 0.1, r: true }, { t: 'Цена цели', w: 0.12, r: true, b: true }, { t: 'CR лидов', w: 0.08, r: true }, { t: 'Доля лидов', w: 0.07, r: true },
   ];
   if (s.byAd && s.byAd.length && !ad) {
-    const sum = s.byAd.reduce((o, r) => { ['impressions', 'clicks', 'spend', 'leads'].forEach((k) => { o[k] += r[k]; }); return o; }, { impressions: 0, clicks: 0, spend: 0, leads: 0 });
-    const line = (name, r) => [name, fmtMoney(r.spend, cur), fmtInt(r.impressions), fmtInt(r.clicks), fmtInt(r.leads), fmtMoney(div(r.spend, r.leads), cur), fmtPct(div(r.leads * 100, r.clicks)), fmtPct(div(r.leads * 100, sum.leads), 0)];
+    const sum = s.byAd.reduce((o, r) => { ['impressions', 'clicks', 'spend', 'leads', 'transitions'].forEach((k) => { o[k] += r[k] || 0; }); return o; }, { impressions: 0, clicks: 0, spend: 0, leads: 0, transitions: 0 });
+    const line = (name, r) => [name, fmtMoney(r.spend, cur), fmtInt(r.impressions), fmtInt(r.clicks), fmtInt(r.leads), fmtInt(r.transitions || 0), fmtMoney(div(r.spend, (r.leads || 0) + (r.transitions || 0)), cur), fmtPct(div(r.leads * 100, r.clicks)), fmtPct(div(r.leads * 100, sum.leads), 0)];
     table('Эффективность по компаниям', 'Сравнение форм лидогенерации по направлениям за период', effCols,
       [line('Все (суммарно)', sum), ...s.byAd.map((r) => line(r.ad_name || 'Без компании', r))], { totalFirst: true });
   }
 
-  const flows = s.byCampaign.filter((c) => c.spend || c.leads);
+  const flows = s.byCampaign.filter((c) => c.spend || c.leads || c.transitions);
   table('Эффективность по потокам заявок', 'Каждый поток — отдельная форма / сценарий сбора заявок', [
-    { t: 'Поток', w: 0.34 }, { t: 'Компания', w: 0.18 }, { t: 'Затраты', w: 0.13, r: true }, { t: 'Переходы', w: 0.1, r: true },
-    { t: 'Заявки', w: 0.1, r: true, b: true }, { t: 'Стоим. заявки', w: 0.15, r: true, b: true },
-  ], flows.slice(0, 60).map((c) => [c.campaign_name || '—', c.ad_name || '—', fmtMoney(c.spend, cur), fmtInt(c.clicks), fmtInt(c.leads), fmtMoney(c.cpl, cur)]));
+    { t: 'Поток', w: 0.26 }, { t: 'Компания', w: 0.14 }, { t: 'Затраты', w: 0.12, r: true }, { t: 'Клики рекламы', w: 0.1, r: true },
+    { t: 'Лиды', w: 0.08, r: true, b: true }, { t: 'Целевые переходы', w: 0.14, r: true }, { t: 'Цена цели', w: 0.16, r: true, b: true },
+  ], flows.slice(0, 60).map((c) => [c.campaign_name || '—', c.ad_name || '—', fmtMoney(c.spend, cur), fmtInt(c.clicks), fmtInt(c.leads), fmtInt(c.transitions || 0), fmtMoney(c.cpl, cur)]));
 
   if (s.byPlatform.length > 1) {
     table('Источники заявок', null, [
-      { t: 'Источник', w: 0.34 }, { t: 'Затраты', w: 0.17, r: true }, { t: 'Переходы', w: 0.15, r: true }, { t: 'Заявки', w: 0.15, r: true, b: true }, { t: 'Стоим. заявки', w: 0.19, r: true, b: true },
-    ], s.byPlatform.map((r) => [SOURCE_LABEL[r.platform] || 'Прочие источники', fmtMoney(r.spend, cur), fmtInt(r.clicks), fmtInt(r.leads), fmtMoney(r.cpl, cur)]));
+      { t: 'Источник', w: 0.25 }, { t: 'Затраты', w: 0.14, r: true }, { t: 'Клики рекламы', w: 0.12, r: true }, { t: 'Лиды', w: 0.1, r: true, b: true }, { t: 'Целевые переходы', w: 0.2, r: true }, { t: 'Цена цели', w: 0.19, r: true, b: true },
+    ], s.byPlatform.map((r) => [SOURCE_LABEL[r.platform] || 'Прочие источники', fmtMoney(r.spend, cur), fmtInt(r.clicks), fmtInt(r.leads), fmtInt(r.transitions || 0), fmtMoney(r.cpl, cur)]));
   }
 
   // ---------- методика ----------
@@ -219,7 +224,7 @@ async function build(project, { from, to, ad = '', currency }) {
   doc.font('R').fontSize(8).fillColor(C.ink2).text(
     [
       'Заявка — уникальная заполненная форма (тестовые и дублирующие заявки исключены).',
-      'Стоимость заявки = затраты на лидогенерацию / число заявок. Конверсия переход → заявка = заявки / переходы в форму.',
+      'Целевое действие = лид или целевой переход. Стоимость целевого действия = затраты / (лиды + целевые переходы). CR лидов = лиды / клики рекламы.',
       `Сравнение — с предыдущим периодом той же длины (${fmtDate(s.prevFrom)} — ${fmtDate(s.prevTo)}).`,
       note,
     ].filter(Boolean).join(' '), L, doc.y + 4, { width: CW, lineGap: 2 });
@@ -294,12 +299,13 @@ async function buildCompare(project, { from, to, items, axis = 'date', currency 
   // лучшие значения
   const best = {
     leads: Math.max(...list.map((x) => x.totals.leads)),
+    transitions: Math.max(...list.map((x) => x.totals.transitions || 0)),
     cpl: Math.min(...list.map((x) => x.totals.cpl).filter((v) => v !== null && isFinite(v))),
     cr: Math.max(...list.map((x) => x.totals.cr || 0)),
   };
 
   // таблица
-  const cols = [{ t: 'Гипотеза', w: 0.34 }, { t: 'Затраты', w: 0.13, r: true }, { t: 'Заявки', w: 0.1, r: true }, { t: 'Стоимость заявки', w: 0.15, r: true }, { t: 'Переходы', w: 0.12, r: true }, { t: 'Конверсия в заявку', w: 0.16, r: true }];
+  const cols = [{ t: 'Гипотеза', w: 0.25 }, { t: 'Затраты', w: 0.13, r: true }, { t: 'Лиды', w: 0.09, r: true }, { t: 'Целевые переходы', w: 0.14, r: true }, { t: 'Цена цели', w: 0.15, r: true }, { t: 'Клики рекламы', w: 0.11, r: true }, { t: 'CR лидов', w: 0.13, r: true }];
   const widths = cols.map((c) => c.w * CW);
   doc.font('M').fontSize(6.8);
   const hh = Math.max(20, ...cols.map((c, i) => doc.heightOfString(c.t.toUpperCase(), { width: widths[i] - 12 }) + 12));
@@ -312,6 +318,7 @@ async function buildCompare(project, { from, to, items, axis = 'date', currency 
     const t = it.totals;
     const cells = [
       [it.label, false], [fmtMoney(t.spend, cur), false], [fmtInt(t.leads), t.leads === best.leads && t.leads > 0],
+      [fmtInt(t.transitions || 0), (t.transitions || 0) === best.transitions && best.transitions > 0],
       [fmtMoney(t.cpl, cur), t.cpl === best.cpl], [fmtInt(t.clicks), false], [fmtPct(t.cr), t.cr === best.cr && t.cr > 0],
     ];
     doc.font('R').fontSize(8.5);
@@ -334,7 +341,7 @@ async function buildCompare(project, { from, to, items, axis = 'date', currency 
   doc.font('R').fontSize(7.5).fillColor(C.ink3).text('Зелёным — лучшее значение среди сравниваемых гипотез.', L, doc.y + 6);
   doc.y += 14;
 
-  // столбики: затраты / заявки / стоимость заявки
+  // Столбики: затраты / лиды / целевые переходы / стоимость целевого действия
   const barsBlock = (title, key, fmt) => {
     ensure(26 + list.length * 18);
     doc.font('B').fontSize(10).fillColor(C.ink).text(title, L, doc.y + 6);
@@ -353,7 +360,8 @@ async function buildCompare(project, { from, to, items, axis = 'date', currency 
   };
   barsBlock('Затраты на лидогенерацию', 'spend', (v) => fmtMoney(v, cur));
   barsBlock('Заявки', 'leads', fmtInt);
-  barsBlock('Стоимость заявки (меньше — лучше)', 'cpl', (v) => fmtMoney(v, cur));
+  barsBlock('Целевые переходы', 'transitions', fmtInt);
+  barsBlock('Цена целевого действия (меньше — лучше)', 'cpl', (v) => fmtMoney(v, cur));
 
   // динамика по дням — линии
   const lineChart = (title, key, fmtAxis) => {
@@ -401,10 +409,11 @@ async function buildCompare(project, { from, to, items, axis = 'date', currency 
   const short = (v) => (v >= 1000 ? `${Math.round(v / 100) / 10}к` : `${Math.round(v * 10) / 10}`);
   const sfx = byDay ? ' по дням кампании (день 1 — старт гипотезы)' : ' по дням';
   lineChart(`Заявки${sfx}`, 'leads', short);
+  lineChart(`Целевые переходы${sfx}`, 'transitions', short);
   lineChart(`Затраты${sfx}, ${SYM[cur] || '₽'}`, 'spend', short);
 
   ensure(40);
-  doc.font('R').fontSize(7.5).fillColor(C.ink3).text(['Стоимость заявки = затраты / заявки; конверсия в заявку = заявки / переходы в форму.', note].filter(Boolean).join(' '), L, doc.y + 6, { width: CW });
+  doc.font('R').fontSize(7.5).fillColor(C.ink3).text(['Цена целевого действия = затраты / (лиды + целевые переходы); CR лидов = лиды / клики рекламы.', note].filter(Boolean).join(' '), L, doc.y + 6, { width: CW });
 
   const range = doc.bufferedPageRange();
   const made = new Date().toLocaleDateString('ru-RU', { timeZone: 'Europe/Moscow' });

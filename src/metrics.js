@@ -6,12 +6,13 @@ const { today, addDays, monthStart, monthEnd, daysInMonth, diffDays } = require(
 const div = (a, b) => (b ? a / b : null);
 
 function derive(t) {
+  const targetActions = (Number(t.leads) || 0) + (Number(t.transitions) || 0);
   return {
     ...t,
     transitions: t.transitions || 0,
     ctr: div(t.clicks * 100, t.impressions),
     cpc: div(t.spend, t.clicks),
-    cpl: div(t.spend, t.leads),
+    cpl: div(t.spend, targetActions),
     cr: div(t.leads * 100, t.clicks),
     romi: t.revenue ? div((t.revenue - t.spend) * 100, t.spend) : null,
   };
