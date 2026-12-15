@@ -546,7 +546,7 @@ r.get(`${P}/sheets/lead-push-log`, loadProject, wrap(async (req, res) => {
 
 r.get(`${P}/sheets/preview`, loadProject, wrap(async (req, res) => {
   const role = req.query.role === 'spend' ? 'spend' : 'leads';
-  const i = await db.one("SELECT * FROM integrations WHERE project_id=$1 AND platform='gsheet' AND settings->>'role'=$2", [req.project.id, role]);
+  const i = await db.one("SELECT * FROM integrations WHERE project_id=$1 AND platform='gsheet' AND settings->>'role'=$2 ORDER BY id LIMIT 1", [req.project.id, role]);
   if (!i) return bad(res, 'Таблица не подключена');
   const prev = await connectors.get('gsheet').preview(i.settings || {});
   res.json({
@@ -559,7 +559,7 @@ r.get(`${P}/sheets/preview`, loadProject, wrap(async (req, res) => {
 r.put(`${P}/sheets/mapping`, loadProject, wrap(async (req, res) => {
   const b = req.body || {};
   const role = b.role === 'spend' ? 'spend' : 'leads';
-  const i = await db.one("SELECT * FROM integrations WHERE project_id=$1 AND platform='gsheet' AND settings->>'role'=$2", [req.project.id, role]);
+  const i = await db.one("SELECT * FROM integrations WHERE project_id=$1 AND platform='gsheet' AND settings->>'role'=$2 ORDER BY id LIMIT 1", [req.project.id, role]);
   if (!i) return bad(res, 'Таблица не подключена');
   let fieldMap = b.field_map;
   if (typeof fieldMap === 'string') {
@@ -591,7 +591,7 @@ r.put(`${P}/sheets/mapping`, loadProject, wrap(async (req, res) => {
 
 r.post(`${P}/sheets/test-lead-push`, loadProject, wrap(async (req, res) => {
   const role = req.body && req.body.role === 'spend' ? 'spend' : 'leads';
-  const i = await db.one("SELECT * FROM integrations WHERE project_id=$1 AND platform='gsheet' AND settings->>'role'=$2", [req.project.id, role]);
+  const i = await db.one("SELECT * FROM integrations WHERE project_id=$1 AND platform='gsheet' AND settings->>'role'=$2 ORDER BY id LIMIT 1", [req.project.id, role]);
   if (!i) return bad(res, 'Таблица лидов не подключена');
   const gs = connectors.get('gsheet');
   const rows = await gs.fetchStats(null, i.settings || {});
@@ -637,7 +637,7 @@ r.put(`${P}/sheets`, loadProject, wrap(async (req, res) => {
     const url = gs.urlList(b[role].url).join('\n');
     const def = BY_ID[b[role].default_platform] && BY_ID[b[role].default_platform].kind === 'ads' ? b[role].default_platform : 'other';
     if (url) { try { gs.urlList(url).forEach(gs.csvUrl); } catch (err) { return bad(res, `${role === 'leads' ? 'Таблица лидов' : 'Таблица расходов'}: ${err.message}`); } }
-    const cur = await db.one("SELECT * FROM integrations WHERE project_id=$1 AND platform='gsheet' AND settings->>'role'=$2", [req.project.id, role]);
+    const cur = await db.one("SELECT * FROM integrations WHERE project_id=$1 AND platform='gsheet' AND settings->>'role'=$2 ORDER BY id LIMIT 1", [req.project.id, role]);
     if (!url) {
       if (cur) await db.q('DELETE FROM integrations WHERE id=$1', [cur.id]);
       results[role] = { removed: !!cur };

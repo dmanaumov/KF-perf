@@ -221,11 +221,18 @@ CREATE TABLE IF NOT EXISTS lead_push_log (
 );
 CREATE INDEX IF NOT EXISTS lead_push_log_project_created ON lead_push_log (project_id, created_at DESC);
 -- Статистика с расходом «по деньгам клиента». spend_platform — как в отчёте площадки.
+-- A project exposes one canonical GSheet leads integration in projectSheets();
+-- count target transitions only from that source so legacy duplicate integrations
+-- cannot inflate this metric. Other integrations naturally contribute zero.
 CREATE OR REPLACE VIEW stats_adj AS
   SELECT s.integration_id, s.project_id, s.platform, s.date, s.campaign_id, s.campaign_name, s.ad_name,
          s.impressions, s.clicks, s.leads, s.revenue,
          s.spend * COALESCE(f.factor, 1) AS spend,
-         s.spend AS spend_platform, s.transitions
+         s.spend AS spend_platform,
+         CASE WHEN s.integration_id = (
+           SELECT min(i.id) FROM integrations i
+           WHERE i.project_id=s.project_id AND i.platform='gsheet' AND i.settings->>'role'='leads'
+         ) THEN s.transitions ELSE 0 END AS transitions
   FROM stats_daily s
   LEFT JOIN spend_factors f ON f.project_id = s.project_id AND s.date BETWEEN f.date_from AND f.date_to;
 
