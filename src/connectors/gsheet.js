@@ -128,6 +128,7 @@ const ALIASES = {
   leads: ['лиды', 'лидов', 'заявки', 'заявок', 'leads', 'results', 'результаты', 'кол-во лидов', 'количество лидов', 'количество', 'конверсии', 'обращения'],
   impressions: ['показы', 'impressions', 'просмотры'],
   clicks: ['клики', 'clicks', 'link clicks', 'клики по ссылке', 'переходы'],
+  transitions: ['целевые переходы', 'переходы по ссылке'],
   revenue: ['выручка', 'доход', 'revenue', 'сумма сделки', 'сумма продажи', 'сумма'],
   status: ['статус', 'status', 'качество', 'квалификация', 'стадия'],
   company: ['company', 'компания', 'клиент', 'бренд', 'юрлицо', 'организация', 'brand'],
@@ -144,14 +145,17 @@ const ALIASES = {
 };
 const norm = (h) => String(h || '').toLowerCase().replace(/ё/g, 'е').replace(/[,()₽*:]/g, ' ').replace(/\s+/g, ' ').trim();
 
-function mapHeader(head) {
+function mapHeader(head, role = 'spend') {
   const h = head.map(norm);
+  const aliases = role === 'leads'
+    ? { ...ALIASES, clicks: [], transitions: ['link clicks', 'link click', 'целевые переходы', 'переходы по ссылке', 'клики по ссылке'] }
+    : ALIASES;
   const col = {};
   const used = new Set();
   const pass = (test) => {
-    for (const [field, aliases] of Object.entries(ALIASES)) {
+    for (const [field, fieldAliases] of Object.entries(aliases)) {
       if (col[field] !== undefined) continue;
-      const i = h.findIndex((x, idx) => !used.has(idx) && x && aliases.some((a) => test(x, a)));
+      const i = h.findIndex((x, idx) => !used.has(idx) && x && fieldAliases.some((a) => test(x, a)));
       if (i >= 0) { col[field] = i; used.add(i); }
     }
   };
@@ -175,7 +179,7 @@ function hashLeadId(seed) {
 
 function toLeadPayload(row, col, head, platform, fallback, settings, rowNo) {
   const get = (f) => (col[f] !== undefined ? row[col[f]] : '');
-  const used = new Set(Object.values(col).filter((i) => i !== undefined));
+  const used = new Set(Object.values(col).flatMap((i) => Array.isArray(i) ? i : [i]).filter((i) => i !== undefined));
   const defaults = parseFieldMap(settings.lead_defaults);
   const platformLabel = (platform || fallback || 'other');
   const slug = (v) => String(v || '').toLowerCase().trim().replace(/[^a-z0-9а-яё]+/gi, '_').replace(/^_+|_+$/g, '');
@@ -258,7 +262,7 @@ function toRows(text, settings = {}) {
   let headIdx = -1;
   let col = null;
   for (let i = 0; i < Math.min(10, table.length); i++) {
-    const c = mapHeader(table[i]);
+    const c = mapHeader(table[i], role);
     if (c.date !== undefined) { headIdx = i; col = c; break; }
     if (fieldMap.date) {
       const idx = table[i].findIndex((h) => norm(h) === norm(fieldMap.date));
@@ -269,9 +273,11 @@ function toRows(text, settings = {}) {
   if (role === 'spend' && col.spend === undefined) throw new Error('В таблице расходов нет колонки «Расход» (или «Затраты»)');
   if (fixedDate && !fixedDateNow && !fixedDateValue) throw new Error('Для поля «Метка времени» указано невалидное значение');
   const head = table[headIdx].map((h) => String(h || '').trim());
-  Object.entries(fieldMap).forEach(([field, header]) => {
-    const idx = head.findIndex((h) => norm(h) === norm(header));
-    if (idx >= 0) col[field] = idx;
+  Object.entries(fieldMap).forEach(([field, rawHeaders]) => {
+    const headers = Array.isArray(rawHeaders) ? rawHeaders : [rawHeaders];
+    const indexes = headers.map((header) => head.findIndex((h) => norm(h) === norm(header))).filter((idx) => idx >= 0);
+    if (!indexes.length) return;
+    col[field] = ['leads', 'transitions'].includes(field) ? indexes : indexes[0];
   });
 
   const merged = new Map();
@@ -293,7 +299,10 @@ function toRows(text, settings = {}) {
     // Роль решает, какие цифры берём: таблица лидов → лиды и выручка, таблица
     // расходов → расход, показы, клики. Поэтому одну и ту же таблицу можно
     // указать в обеих ролях — ничего не задвоится.
-    const num = (f) => (col[f] !== undefined ? parseNumber(r[col[f]]) : 0);
+    const num = (f) => {
+      const indexes = col[f] === undefined ? [] : Array.isArray(col[f]) ? col[f] : [col[f]];
+      return indexes.reduce((sum, idx) => sum + parseNumber(r[idx]), 0);
+    };
     const isLeads = role === 'leads';
     const row = {
       date, platform,
@@ -302,13 +311,14 @@ function toRows(text, settings = {}) {
       ad_name: ad || null,
       impressions: isLeads ? 0 : num('impressions'),
       clicks: isLeads ? 0 : num('clicks'),
+      transitions: isLeads ? num('transitions') : 0,
       spend: isLeads ? 0 : num('spend') * spendK,
       leads: isLeads ? (col.leads !== undefined ? num('leads') : 1) : 0,
       revenue: isLeads ? num('revenue') * rate : 0,
     };
     const k = `${date}|${platform}|${row.campaign_id}`;
     const prev = merged.get(k);
-    if (prev) ['impressions', 'clicks', 'spend', 'leads', 'revenue'].forEach((f) => { prev[f] += row[f]; });
+    if (prev) ['impressions', 'clicks', 'transitions', 'spend', 'leads', 'revenue'].forEach((f) => { prev[f] += row[f]; });
     else merged.set(k, row);
     if (role === 'leads') {
       leadRows.push(toLeadPayload(r, col, head, platform, fallback, settings, rowNo));
@@ -368,7 +378,7 @@ async function fetchStats(cred, settings) {
   for (const r of all) {
     const k = `${r.date}|${r.campaign_id}`;
     const p = merged.get(k);
-    if (p) ['impressions', 'clicks', 'spend', 'leads', 'revenue'].forEach((f) => { p[f] += r[f]; });
+       if (p) ['impressions', 'clicks', 'transitions', 'spend', 'leads', 'revenue'].forEach((f) => { p[f] += r[f]; });
     else merged.set(k, { ...r });
   }
   const out = [...merged.values()];

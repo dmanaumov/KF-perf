@@ -8,6 +8,7 @@ const div = (a, b) => (b ? a / b : null);
 function derive(t) {
   return {
     ...t,
+    transitions: t.transitions || 0,
     ctr: div(t.clicks * 100, t.impressions),
     cpc: div(t.spend, t.clicks),
     cpl: div(t.spend, t.leads),
@@ -18,7 +19,7 @@ function derive(t) {
 
 const SUMS = `COALESCE(sum(impressions),0)::float AS impressions, COALESCE(sum(clicks),0)::float AS clicks,
   COALESCE(sum(spend),0)::float AS spend, COALESCE(sum(leads),0)::float AS leads, COALESCE(sum(revenue),0)::float AS revenue,
-  COALESCE(sum(spend_platform),0)::float AS spend_platform`;
+  COALESCE(sum(spend_platform),0)::float AS spend_platform, COALESCE(sum(transitions),0)::float AS transitions`;
 // stats_adj = stats_daily с расходом от платежей заказчика (если они внесены), см. payments.js
 
 // ad — фильтр по названию объявления (ad_name). '' / undefined — все.
@@ -143,7 +144,7 @@ async function projectSummary(projectId, from, to, { campaigns = true, ad = '', 
   // заполняем пропущенные дни нулями, чтобы графики не «склеивали» провалы
   const map = new Map(daily.map((d) => [d.date, d]));
   const series = [];
-  for (let d = from; d <= to; d = addDays(d, 1)) series.push(map.get(d) || { date: d, impressions: 0, clicks: 0, spend: 0, spend_platform: 0, leads: 0, revenue: 0 });
+  for (let d = from; d <= to; d = addDays(d, 1)) series.push(map.get(d) || { date: d, impressions: 0, clicks: 0, spend: 0, spend_platform: 0, leads: 0, revenue: 0, transitions: 0 });
 
   const out = {
     from, to, prevFrom, prevTo,
@@ -177,7 +178,7 @@ async function compareItems(projectId, from, to, items, { currency } = {}) {
     ]);
     const map = new Map(daily.map((d) => [d.date, d]));
     const series = [];
-    for (let d = from; d <= to; d = addDays(d, 1)) series.push(map.get(d) || { date: d, impressions: 0, clicks: 0, spend: 0, spend_platform: 0, leads: 0, revenue: 0 });
+    for (let d = from; d <= to; d = addDays(d, 1)) series.push(map.get(d) || { date: d, impressions: 0, clicks: 0, spend: 0, spend_platform: 0, leads: 0, revenue: 0, transitions: 0 });
     // «День кампании»: день 1 = первый день с активностью (показы/расход/клики/заявки)
     // за всю историю, не только за выбранный период. Ряд — от старта до конца периода, до 365 дней.
     const st = await db.one(
@@ -189,7 +190,7 @@ async function compareItems(projectId, from, to, items, { currency } = {}) {
       const ld = await db.all(`SELECT date, ${SUMS} FROM stats_adj WHERE project_id=$1 AND platform=$2 AND campaign_id=$3 AND date BETWEEN $4 AND $5 GROUP BY date`,
         [projectId, it.platform, it.campaign_id, st.start, lifeTo]);
       const lm = new Map(ld.map((d) => [d.date, d]));
-      for (let d = st.start, n = 1; d <= lifeTo; d = addDays(d, 1), n++) life.push({ day: n, ...(lm.get(d) || { date: d, impressions: 0, clicks: 0, spend: 0, spend_platform: 0, leads: 0, revenue: 0 }), date: d });
+       for (let d = st.start, n = 1; d <= lifeTo; d = addDays(d, 1), n++) life.push({ day: n, ...(lm.get(d) || { date: d, impressions: 0, clicks: 0, spend: 0, spend_platform: 0, leads: 0, revenue: 0, transitions: 0 }), date: d });
     }
     out.push({
       key: `${it.platform}::${it.campaign_id}`,

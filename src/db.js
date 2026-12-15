@@ -96,6 +96,7 @@ CREATE TABLE IF NOT EXISTS stats_daily (
   campaign_name TEXT,
   impressions BIGINT NOT NULL DEFAULT 0,
   clicks BIGINT NOT NULL DEFAULT 0,
+  transitions NUMERIC NOT NULL DEFAULT 0,
   spend NUMERIC NOT NULL DEFAULT 0,
   leads NUMERIC NOT NULL DEFAULT 0,
   revenue NUMERIC NOT NULL DEFAULT 0,
@@ -104,6 +105,7 @@ CREATE TABLE IF NOT EXISTS stats_daily (
 CREATE INDEX IF NOT EXISTS stats_daily_project_date ON stats_daily (project_id, date);
 -- Название объявления (ad_name из таблиц/Meta) — раскладка «по объявлениям» на сводке
 ALTER TABLE stats_daily ADD COLUMN IF NOT EXISTS ad_name TEXT;
+ALTER TABLE stats_daily ADD COLUMN IF NOT EXISTS transitions NUMERIC NOT NULL DEFAULT 0;
 
 CREATE TABLE IF NOT EXISTS sync_runs (
   id SERIAL PRIMARY KEY,
@@ -223,7 +225,7 @@ CREATE OR REPLACE VIEW stats_adj AS
   SELECT s.integration_id, s.project_id, s.platform, s.date, s.campaign_id, s.campaign_name, s.ad_name,
          s.impressions, s.clicks, s.leads, s.revenue,
          s.spend * COALESCE(f.factor, 1) AS spend,
-         s.spend AS spend_platform
+         s.spend AS spend_platform, s.transitions
   FROM stats_daily s
   LEFT JOIN spend_factors f ON f.project_id = s.project_id AND s.date BETWEEN f.date_from AND f.date_to;
 
